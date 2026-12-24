@@ -1,6 +1,6 @@
 {
   "name": "sloboda",
-  "version": "1.1.0-beta.1",
+  "version": "1.1.0",
   "private": true,
   "description": "Sloboda: a 3D strategy game about settling free land for 2-4 players",
   "scripts": {
@@ -9,5 +9,7 @@
     "test": "node --test test/rules.test.cjs test/server.test.cjs",
     "version": "./build.sh && git add index.html"
   },
-  "engines": { "node": ">=20" }
+  "engines": {
+    "node": ">=20"
+  }
 }

@@ -1407,7 +1407,7 @@ class Link {
 /* ───────────── Interface and turn flow ───────────── */
 {
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const VERSION = '1.1.0-beta.1', { RES, COST, CARDS, MAPS, LIMIT, sum } = Rules, KEY = 'sloboda.v1', PREF = 'sloboda.prefs';
+const VERSION = '1.1.0', { RES, COST, CARDS, MAPS, LIMIT, sum } = Rules, KEY = 'sloboda.v1', PREF = 'sloboda.prefs';
 const wait = ms => new Promise(r => setTimeout(r, ms / W.speed));
 const GLYPH = {
   road: '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7.500 3h3L8 21H3zM13.500 3h3L21 21h-5zM11 4h2v3h-2zM11 10h2v4h-2zM11 17h2v4h-2z"/></svg>',
