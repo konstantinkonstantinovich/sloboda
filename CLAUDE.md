@@ -6,6 +6,7 @@ A browser 3D strategy game on three.js for 2-4 players: against the computer, on
 
 - `npm run build` assembles `index.html` from `src/`. Run it after every change in `src/` and commit the result together with the change.
 - `npm test` checks the rules, the balance, complete games between computer players and the LAN server. Run it after changing `src/rules.js` or `server/`.
+- `docker compose up --build` runs the server in a container; `SITE=<domain> ./deploy/deploy.sh` deploys the Swarm stack. See `docs/DEPLOY.md`.
 - `npm start` runs the LAN server on port 8000. It is also the way to preview; opening `index.html` directly works too, but without network play.
 
 `index.html` is generated, so never edit it by hand. There are no packages, bundler or minifier, and none should be added.
@@ -44,9 +45,12 @@ In a network game `net` is set: `dispatch` sends the action to the server, `hear
 
 Player names are typed by people: put them into HTML only through `esc()`.
 
-### LAN server (`server/`)
+### Game server (`server/`)
 
-- `room.cjs` owns the real state; `index.cjs` is plain HTTP with server-sent events. No dependencies.
+- `room.cjs` owns the real state; `index.cjs` is plain HTTP with server-sent events; `store.cjs` keeps rooms on disk. No dependencies.
+- What must survive a restart goes into `Room.toJSON()` and `Room.from()`. Call `this.changed()` after every change of a room.
+- Exactly one process may own the rooms: keep `replicas: 1` and `order: stop-first` in `deploy/stack.yml`.
+- `SIGTERM` saves every room and closes the connections; the browsers reconnect by themselves.
 - Clients get `Rules.view(G, player)` and `Rules.eventFor(event, player)`: random state, deck order and other hands never leave the server. A new secret in `G` or in an event must be hidden there and covered by a test.
 - `G.look` seeds the scenery. The real `G.seed` stays on the server because it would reveal the dice.
 - Everything from the network is untrusted: `Rules.act` must reject malformed values before changing the state.

@@ -6,7 +6,7 @@ const path = require('node:path');
 const Rules = new Function(fs.readFileSync(path.join(__dirname, '../src/rules.js'), 'utf8') + ';return Rules')();
 
 /* an error whose text is shown to the player */
-class Fail extends Error {}
+class Fail extends Error { constructor(text, status) { super(text); this.status = status; } }
 
 /* roughly how long clients spend showing an event, ms: computer players wait for it */
 const SHOW = { dice: 2700, gain: 1700, seven: 800, raid: 4200, steal: 1000, buy: 600, play: 1000, take: 1000, bank: 800, trade: 1000, award: 1200 };
@@ -20,12 +20,20 @@ const clean = (name, i) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, 
 const vec = v => Array.isArray(v) && v.length === 5 && v.every(n => Number.isInteger(n) && n >= 0 && n < 100);
 
 class Room {
-  constructor(code, { map, goal, pace = 1, onEmpty = () => {} } = {}) {
-    this.code = code; this.pace = pace; this.onEmpty = onEmpty; this.touched = Date.now();
+  constructor(code, { map, goal, pace = 1, onEmpty = () => {}, onChange = () => {} } = {}) {
+    this.code = code; this.pace = pace; this.onEmpty = onEmpty; this.onChange = onChange; this.touched = Date.now();
     this.seats = [null, null, null, null]; this.owner = 0; this.G = null; this.seq = 0; this.history = []; this.offer = null; this.timer = null;
     this.map = 'kolo'; this.goal = 10; this.setup({ map, goal });
   }
   setup({ map, goal }) { if (maps.includes(map)) this.map = map; if ([8, 10, 12].includes(goal)) this.goal = goal; }
+
+  /* ── saving ── connections and timers are not saved: players reconnect by themselves */
+  toJSON() { const { code, map, goal, owner, touched, G, seq, history } = this; return { code, map, goal, owner, touched, G, seq, history, seats: this.seats.map(s => s && { name: s.name, token: s.token, bot: s.bot, auto: s.auto, player: s.player }) }; }
+  static from(d, options) {
+    const r = new Room(d.code, { ...options, map: d.map, goal: d.goal }); r.owner = d.owner; r.touched = d.touched; r.seq = d.seq; r.history = d.history; r.G = d.G && Rules.upgrade(d.G);
+    if (Rules.MAPS[d.map]) r.map = d.map; r.seats = d.seats.map(s => s && { ...s, links: new Set(), away: null }); r.wake(4000); return r;
+  }
+  changed() { this.touched = Date.now(); this.onChange(this); }
 
   /* ── seats ── */
   join(name) {
@@ -33,7 +41,7 @@ class Room {
     const i = this.seats.indexOf(null); if (i < 0) throw new Fail('У кімнаті немає вільних місць');
     let nick = clean(name, i); for (let n = 2; this.seats.some(s => s?.name === nick); n++) nick = clean(name, i).slice(0, 12) + ' ' + n;
     this.seats[i] = { name: nick, token: crypto.randomBytes(16).toString('hex'), bot: false, auto: false, links: new Set(), away: null };
-    this.lobby(); return { code: this.code, token: this.seats[i].token };
+    this.lobby(); this.changed(); return { code: this.code, token: this.seats[i].token };
   }
   find(token) { return typeof token === 'string' ? this.seats.findIndex(s => s?.token === token) : -1; }
   online(s) { return !!s && (s.bot || s.links.size > 0 || !!s.away); }
@@ -59,7 +67,7 @@ class Room {
   act(a) {
     const back = JSON.stringify(this.G); let ev;
     try { ev = Rules.act(this.G, a); } catch (e) { this.G = JSON.parse(back); throw e.constructor === Error ? new Fail(e.message) : new Fail('Така дія неможлива'); }
-    this.seq++; this.history.push(...ev.filter(e => e.t !== 'pay' && e.t !== 'turn')); this.history.splice(0, Math.max(0, this.history.length - HISTORY)); this.touched = Date.now();
+    this.seq++; this.history.push(...ev.filter(e => e.t !== 'pay' && e.t !== 'turn')); this.history.splice(0, Math.max(0, this.history.length - HISTORY)); this.changed();
     this.offer = null; this.each((i, s) => ({ t: 'act', seq: this.seq, ev: ev.map(e => Rules.eventFor(e, s.player)), G: Rules.view(this.G, s.player) }));
     this.wake(showTime(ev)); return ev;
   }
@@ -71,7 +79,6 @@ class Room {
   }
   do(i, m) {
     const s = this.seats[i], host = i === this.host, boss = () => { if (!host) throw new Fail('Це може зробити лише господар кімнати'); }, before = () => { if (this.G) throw new Fail('Партія вже почалася'); }, during = () => { if (!this.G || this.G.phase === 'over') throw new Fail('Партія зараз не йде'); };
-    this.touched = Date.now();
     switch (m.op) {
       case 'setup': boss(); before(); this.setup(m); this.lobby(); break;
       case 'bot': { boss(); before(); const q = this.seats[m.seat]; if (!Number.isInteger(m.seat) || m.seat < 0 || m.seat > 3) throw new Fail('Такого місця немає');
@@ -97,6 +104,7 @@ class Room {
       case 'leave': before(); clearTimeout(s.away); this.seats[i] = null; this.lobby(); if (!this.seats.some(q => q && !q.bot)) this.onEmpty(); break;
       default: throw new Fail('Невідома дія');
     }
+    if (this.seats.some(q => q && !q.bot)) this.changed();
   }
   close(why) { clearTimeout(this.timer); this.seats.forEach(s => { clearTimeout(s?.away); s?.links?.forEach(f => f({ t: 'closed', why })); }); }
 }

@@ -50,22 +50,23 @@ $('foes').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { cfg.
 $('soloName').oninput = e => { cfg.name = e.target.value; prefs(); };
 
 /* ── rooms ── */
-let rooms = null, poll = 0, asked = /^#[A-Z]{4}$/.test(location.hash) ? location.hash.slice(1) : '';
+let rooms = null, poll = 0, asked = /^#[A-Z]{4,6}$/.test(location.hash) ? location.hash.slice(1) : '';
 function netPane() {
   const el = $('paneNet'); if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && !room) return netList();
   if (!Link.here) { el.innerHTML = `<h2>Як зіграти по мережі</h2><p>Один комп’ютер запускає сервер гри, решта під’єднується з телефонів чи ноутбуків у тому самому Wi-Fi. Ця сторінка відкрита без сервера, тож:</p><ol><li>Завантажте гру з <a href="https://github.com/konstantinkonstantinovich/sloboda" target="_blank" rel="noopener">GitHub</a> і встановіть Node.js.</li><li>У папці гри виконайте <code>npm start</code>.</li><li>Відкрийте на кожному пристрої адресу, яку покаже термінал.</li></ol>`; return; }
-  if (!room) { el.innerHTML = `<label class="field">Ваше ім’я<input id="netName" maxlength="14" autocomplete="off" value="${esc(cfg.name)}"></label><h2>Відкриті кімнати</h2><div id="roomList"></div>`; $('netName').oninput = e => { cfg.name = e.target.value; prefs(); }; netList(); return; }
+  if (!room) { el.innerHTML = `<label class="field">Ваше ім’я<input id="netName" maxlength="14" autocomplete="off" value="${esc(cfg.name)}"></label><h2 id="roomHead">Відкриті кімнати</h2><label class="field" id="codeRow" hidden>Код кімнати із запрошення<input id="roomCode" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(asked)}"></label><div id="roomList" style="margin-top:10px"></div>`; $('roomCode').oninput = e => { const v = e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); if (v.length === 6) { asked = v; netPoll(); } else if (asked) { asked = ''; if (rooms) rooms.rooms = []; netList(); } }; $('netName').oninput = e => { cfg.name = e.target.value; prefs(); }; netList(); return; }
   const host = room.you === room.host, url = (rooms?.urls?.find(u => u === location.origin) || (/localhost|127\.0\.0\.1/.test(location.hostname) && rooms?.urls?.[0]) || location.origin) + '/#' + room.code;
-  el.innerHTML = `<h2>Кімната ${room.code}</h2><div class="invite"><div>Відкрийте на іншому пристрої в цьому Wi-Fi<b>${esc(url)}</b></div><div id="qr"></div></div>
+  el.innerHTML = `<h2>Кімната ${room.code}</h2><div class="invite"><div>${rooms?.private ? 'Надішліть це посилання друзям' : 'Відкрийте на іншому пристрої в цьому Wi-Fi'}<b>${esc(url)}</b></div><div id="qr"></div></div>
     ${room.seats.map((s, i) => `<div class="room ${s ? '' : 'free'}"><i style="background:${PLAYER[i].css}"></i><div>${s ? esc(s.name) : 'Вільне місце'}<small>${!s ? 'чекаємо на гравця' : [i === room.you && 'це ви', s.bot && 'комп’ютер', i === room.host && 'господар кімнати', !s.bot && !s.online && 'немає зв’язку'].filter(Boolean).join(', ') || 'на зв’язку'}</small></div>${!host || i === room.you ? '' : s ? `<button type="button" data-free="${i}">Звільнити</button>` : `<button type="button" data-bot="${i}">Комп’ютер</button>`}</div>`).join('')}
     ${host ? '' : `<p class="note">${esc(MAPS[room.map].name)}, до ${room.goal} слави. Партію почне ${esc(room.seats[room.host]?.name || 'господар')}.</p>`}<div class="acts"><button type="button" data-leave>Вийти з кімнати</button></div>`;
   qr(url);
 }
 function netList() {
-  const el = $('roomList'); if (!el) return; const list = rooms?.rooms || [];
-  el.innerHTML = rooms?.error ? `<p class="note">${esc(rooms.error)}</p>` : list.map(r => `<div class="room"><i style="background:var(--ink)"></i><div>${esc(r.host || '?')}, кімната ${esc(r.code)}<small>${esc(MAPS[r.map]?.name || '')}, до ${+r.goal} слави, гравців: ${+r.taken} з 4</small></div><button type="button" class="${r.code === asked ? 'go' : ''}" data-join="${esc(r.code)}">Приєднатися</button></div>`).join('') || '<p class="note">Поки що немає. Створіть свою або зачекайте, доки її створить хтось інший.</p>';
+  const el = $('roomList'); if (!el) return; const list = rooms?.rooms || [], hidden = !!rooms?.private;
+  $('codeRow').hidden = !hidden; $('roomHead').textContent = hidden ? 'Приєднатися за кодом' : 'Відкриті кімнати';
+  el.innerHTML = rooms?.error ? `<p class="note">${esc(rooms.error)}</p>` : list.map(r => `<div class="room"><i style="background:var(--ink)"></i><div>${esc(r.host || '?')}, кімната ${esc(r.code)}<small>${esc(MAPS[r.map]?.name || '')}, до ${+r.goal} слави, гравців: ${+r.taken} з 4</small></div><button type="button" class="${r.code === asked ? 'go' : ''}" data-join="${esc(r.code)}">Приєднатися</button></div>`).join('') || `<p class="note">${!hidden ? 'Поки що немає. Створіть свою або зачекайте, доки її створить хтось інший.' : rooms.missing || 'Відкрийте посилання-запрошення, впишіть код або створіть свою кімнату.'}</p>`;
 }
-async function netPoll() { clearTimeout(poll); if (cfg.mode === 'net' && Link.here && !G && !$('title').hidden) { rooms = await Link.call('rooms'); if (!room && !G) netList(); } poll = setTimeout(netPoll, 2500); }
+async function netPoll() { clearTimeout(poll); if (cfg.mode === 'net' && Link.here && !G && !$('title').hidden) { const r = await Link.call('rooms'); if (r.private && asked) { const found = await Link.call('rooms/' + asked); if (found.error) r.missing = esc(found.error); else r.rooms = [found]; } rooms = r; if (!room && !G) netList(); } poll = setTimeout(netPoll, 2500); }
 let qrFor = '', qrSvg = '';
 function qr(url) { // drawn by a small library from the CDN; without it the address alone is enough
   const put = () => { const el = $('qr'); if (el) el.innerHTML = qrSvg; }; if (qrFor === url) return put();

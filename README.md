@@ -31,9 +31,19 @@ One computer runs the game server, the others only need a browser.
 
 If a device cannot connect, allow incoming connections for Node.js in the firewall of the host computer and check that both devices use the same Wi-Fi; guest networks often isolate devices from each other. Use another port with `PORT=9000 npm start`.
 
-A player who reloads the page or loses the connection returns to the same seat. The room host can let the computer play for someone who is away. Rooms live in the server's memory, so stopping the server ends the games.
+A player who reloads the page or loses the connection returns to the same seat. The room host can let the computer play for someone who is away. Rooms live in the server's memory, so stopping the server ends the games; set `DATA_DIR=./data` to keep them on disk.
 
-The server runs the rules and sends each player only their own resources and cards. It is meant for a trusted home network: the traffic is not encrypted, so do not expose it to the internet.
+The server runs the rules and sends each player only their own resources and cards. Started with `npm start` it is meant for a trusted home network: the traffic is not encrypted, so do not expose it to the internet.
+
+### Playing over the internet
+
+Run your own server with Docker: `docker compose up --build` for one container, or Docker Swarm with automatic HTTPS and private rooms:
+
+```bash
+SITE=sloboda.example.com ./deploy/deploy.sh
+```
+
+See [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Running locally
 
@@ -106,6 +116,9 @@ npm test        # rules, balance, 300 automated games and the server
 | `src/head.html` | markup and styles |
 | `server/room.cjs` | rooms, seats, trade offers, computer moves |
 | `server/index.cjs` | HTTP server without dependencies |
+| `server/store.cjs` | rooms saved to disk |
+| `Dockerfile`, `compose.yml` | the image and a single container |
+| `deploy/` | Docker Swarm stack, Caddy settings and the deploy script |
 | `index.html` | the assembled game; do not edit by hand |
 
 ### Versions

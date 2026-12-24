@@ -1,0 +1,19 @@
+# One container on your own computer or home server:
+#   docker compose up --build
+# Put the address other devices will open into the invitations:
+#   PUBLIC_URL=http://192.168.0.10:8000 docker compose up --build
+services:
+  game:
+    build: .
+    image: sloboda:local
+    ports:
+      - "${PORT:-8000}:8000"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-}
+    volumes:
+      - rooms:/data
+    read_only: true
+    restart: unless-stopped
+
+volumes:
+  rooms:

@@ -1,0 +1,11 @@
+.git
+.gitignore
+.DS_Store
+node_modules
+docs
+deploy
+data
+*.md
+*.log
+Dockerfile
+compose.yml

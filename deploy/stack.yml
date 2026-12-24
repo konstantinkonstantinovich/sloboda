@@ -1,0 +1,88 @@
+# Docker Swarm stack: the game behind Caddy, which obtains HTTPS certificates by itself.
+# deploy/deploy.sh fills in the variables; see docs/DEPLOY.md.
+version: "3.8"
+
+services:
+  game:
+    image: ${IMAGE:-sloboda}:${TAG:?set TAG to the image version}
+    environment:
+      PRIVATE_ROOMS: "1"
+      TRUST_PROXY: "1"
+      MAX_ROOMS: "${MAX_ROOMS:-500}"
+    volumes:
+      - rooms:/data
+    networks:
+      - web
+    read_only: true
+    # time to save the rooms after SIGTERM
+    stop_grace_period: 15s
+    deploy:
+      # Exactly one: rooms live in the memory of a single process. Two copies would split the players.
+      replicas: 1
+      # Caddy talks to the task directly: a virtual IP adds nothing for one copy and drops quiet connections
+      endpoint_mode: dnsrr
+      placement:
+        constraints:
+          - node.labels.sloboda == true
+      update_config:
+        # the old task must save the rooms and exit before the new one reads them
+        order: stop-first
+        failure_action: rollback
+        monitor: 30s
+      rollback_config:
+        order: stop-first
+      restart_policy:
+        condition: any
+        delay: 2s
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+        reservations:
+          memory: 64M
+
+  caddy:
+    image: caddy:2.11-alpine
+    environment:
+      SITE: ${SITE:?set SITE to your domain}
+    ports:
+      # host mode keeps the real addresses of the players; the routing mesh would replace them
+      - { target: 80, published: 80, protocol: tcp, mode: host }
+      - { target: 443, published: 443, protocol: tcp, mode: host }
+      - { target: 443, published: 443, protocol: udp, mode: host }
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - certificates:/data
+    networks:
+      - web
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.sloboda == true
+      update_config:
+        # ports in host mode cannot be held by two tasks at once
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 2s
+      resources:
+        limits:
+          memory: 128M
+
+networks:
+  web:
+    driver: overlay
+
+volumes:
+  rooms:
+  certificates:
+
+configs:
+  caddyfile:
+    # configs cannot be changed in place, so the name follows the contents
+    name: sloboda_caddyfile_${CADDYFILE_HASH:-manual}
+    file: ./Caddyfile

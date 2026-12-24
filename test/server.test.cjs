@@ -1,13 +1,17 @@
 /* The LAN server is tested over real HTTP: players only know what the server sends them. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { createServer } = require('../server/index.cjs');
 const { Rules: R } = require('../server/room.cjs');
 
-const start = async t => {
-  const server = createServer({ pace: 0 }); await new Promise(r => server.listen(0, '127.0.0.1', r));
+const start = async (t, options = {}) => {
+  const server = createServer({ pace: 0, limits: false, ...options }); await new Promise(r => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
-  t.after(() => { server.close(); server.closeAllConnections(); });
+  t.after(() => server.stop());
   const post = async (path, body, headers = {}) => { const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
   return { server, base, post };
 };
@@ -84,4 +88,38 @@ test('a player can come back to the same seat', async t => {
 
 test('the page is marked as served by the LAN server', async t => {
   const api = await start(t), html = await (await fetch(api.base + '/')).text(); assert.match(html, /<html lang="uk" data-lan="1">/); assert.equal((await fetch(api.base + '/package.json')).status, 404); assert.equal((await fetch(api.base + '/../package.json')).status, 404);
+});
+
+const folder = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sloboda-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+
+test('games survive a restart of the server', async t => {
+  const dataDir = folder(t), one = await start(t, { dataDir, pace: 1e6 }), [a, b] = await table(one); await a.do('bot', { seat: 2, on: true }); await a.do('start'); await b.until(m => m.G, 'game');
+  for (let i = 0; i < 2; i++) assert.equal((await a.do('act', { action: R.bot(one.server.rooms.get(a.code).G) })).error, undefined);
+  const before = JSON.stringify(one.server.rooms.get(a.code).G); await one.server.stop();
+  assert.equal(fs.statSync(path.join(dataDir, 'rooms', a.code + '.json')).mode & 0o077, 0, 'seat tokens must not be readable by others');
+  const two = await start(t, { dataDir, pace: 1e6 }); assert.equal(JSON.stringify(two.server.rooms.get(a.code).G), before);
+  const again = await player(two, { code: b.code, token: b.token }); assert.equal(again.me, 1); assert.equal((await again.do('act', { action: R.bot(two.server.rooms.get(a.code).G) })).error, undefined, 'the game goes on');
+});
+
+test('damaged room files are skipped, closed rooms are removed from disk', async t => {
+  const dataDir = folder(t); fs.mkdirSync(path.join(dataDir, 'rooms')); fs.writeFileSync(path.join(dataDir, 'rooms', 'ABCD.json'), '{"code":'); const quiet = t.mock.method(console, 'error', () => {});
+  const api = await start(t, { dataDir }), a = await player(api, await api.post('/api/rooms', { name: 'Ann' })); assert.equal(api.server.rooms.size, 1); assert.equal(quiet.mock.callCount(), 1);
+  const file = path.join(dataDir, 'rooms', a.code + '.json'); await new Promise(r => setTimeout(r, 500)); assert.ok(fs.existsSync(file)); await a.do('leave'); assert.ok(!fs.existsSync(file)); await new Promise(r => setTimeout(r, 500)); assert.ok(!fs.existsSync(file));
+});
+
+test('private rooms are found only by code', async t => {
+  const api = await start(t, { privateRooms: true, publicUrl: 'https://game.example' }), a = await player(api, await api.post('/api/rooms', { name: 'Ann' })), get = async p => (await fetch(api.base + p)).json();
+  assert.match(a.code, /^[A-HJ-NP-Z]{6}$/); const list = await get('/api/rooms'); assert.deepEqual([list.private, list.rooms, list.urls], [true, [], ['https://game.example']]);
+  assert.equal((await get('/api/rooms/' + a.code.toLowerCase())).host, 'Ann'); assert.match((await get('/api/rooms/ZZZZZZ')).error, /немає/);
+});
+
+test('guessing codes and flooding are slowed down', async t => {
+  const api = await start(t, { limits: true, trustProxy: true }), from = (ip, p = '/api/rooms/ZZZZ') => fetch(api.base + p, { headers: { 'x-forwarded-for': 'spoofed, ' + ip } }).then(r => r.status); let last;
+  for (let i = 0; i < 61; i++) last = await from('10.0.0.1'); assert.equal(last, 429); assert.equal(await from('10.0.0.2'), 400, 'other players are not affected'); assert.equal(await from('10.0.0.1', '/api/health'), 200);
+});
+
+test('the process saves the rooms on SIGTERM and reports its health', async t => {
+  const dataDir = folder(t), port = 20000 + Math.floor(Math.random() * 20000), p = spawn(process.execPath, [path.join(__dirname, '../server/index.cjs')], { env: { ...process.env, PORT: port, DATA_DIR: dataDir, PRIVATE_ROOMS: '1' } }); t.after(() => p.kill('SIGKILL'));
+  const base = `http://127.0.0.1:${port}`; let health; for (let i = 0; i < 100 && !health; i++) { await new Promise(r => setTimeout(r, 50)); health = await fetch(base + '/api/health').then(r => r.json()).catch(() => null); } assert.equal(health.ok, true); assert.equal(health.version, require('../package.json').version);
+  const seat = await (await fetch(base + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"Ann"}' })).json(), exit = new Promise(r => p.on('exit', r)); p.kill('SIGTERM'); assert.equal(await exit, 0); assert.ok(fs.existsSync(path.join(dataDir, 'rooms', seat.code + '.json')));
 });

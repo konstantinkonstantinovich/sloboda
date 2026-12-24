@@ -1,0 +1,10 @@
+# {$SITE} is a domain (HTTPS is set up automatically) or ":80" for plain HTTP
+{$SITE} {
+	encode zstd gzip
+	reverse_proxy game:8000 {
+		# live updates go out at once; while the game restarts, requests wait for it
+		flush_interval -1
+		lb_try_duration 20s
+		lb_try_interval 500ms
+	}
+}
