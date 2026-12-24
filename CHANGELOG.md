@@ -2,7 +2,7 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
-## [1.2.0-beta.1] - 2026-12-25
+## [1.2.0] - 2026-12-25
 
 ### Added
 
@@ -31,6 +31,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - First release: 2-4 players on one screen with optional computer opponents, three maps, animated construction, trading, cards, a mounted raider and autosave.
 
-[1.2.0-beta.1]: https://github.com/konstantinkonstantinovich/sloboda/compare/main...develop
+[1.2.0]: https://github.com/konstantinkonstantinovich/sloboda/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/konstantinkonstantinovich/sloboda/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/konstantinkonstantinovich/sloboda/releases/tag/v1.0.0
