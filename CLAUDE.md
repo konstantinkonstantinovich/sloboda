@@ -6,7 +6,7 @@ A browser 3D strategy game on three.js for 2-4 players: against the computer, on
 
 - `npm run build` assembles `index.html` from `src/`. Run it after every change in `src/` and commit the result together with the change.
 - `npm test` checks the rules, the balance, complete games between computer players and the LAN server. Run it after changing `src/rules.js` or `server/`.
-- `docker compose up --build` runs the server in a container; `SITE=<domain> ./deploy/deploy.sh` deploys the Swarm stack. See `docs/DEPLOY.md`.
+- `docker compose up --build` runs the server in a container; `SITE=<domain> ./deploy/deploy.sh` or `HTTP_PORT=<port> ./deploy/deploy.sh` deploys the Swarm stack. See `docs/DEPLOY.md`.
 - `npm start` runs the LAN server on port 8000. It is also the way to preview; opening `index.html` directly works too, but without network play.
 
 `index.html` is generated, so never edit it by hand. There are no packages, bundler or minifier, and none should be added.

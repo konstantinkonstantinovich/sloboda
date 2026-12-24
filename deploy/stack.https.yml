@@ -1,0 +1,48 @@
+# Caddy in front of the game: obtains and renews the HTTPS certificate by itself.
+version: "3.8"
+
+services:
+  game:
+    environment:
+      TRUST_PROXY: "1"
+
+  caddy:
+    image: caddy:2.11-alpine
+    environment:
+      SITE: ${SITE:?set SITE to your domain}
+    ports:
+      # host mode keeps the real addresses of the players; the routing mesh would replace them
+      - { target: 80, published: 80, protocol: tcp, mode: host }
+      - { target: 443, published: 443, protocol: tcp, mode: host }
+      - { target: 443, published: 443, protocol: udp, mode: host }
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - certificates:/data
+    networks:
+      - web
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.sloboda == true
+      update_config:
+        # ports in host mode cannot be held by two tasks at once
+        order: stop-first
+        failure_action: rollback
+      restart_policy:
+        condition: any
+        delay: 2s
+      resources:
+        limits:
+          memory: 128M
+
+volumes:
+  certificates:
+
+configs:
+  caddyfile:
+    # configs cannot be changed in place, so the name follows the contents
+    name: sloboda_caddyfile_${CADDYFILE_HASH:-manual}
+    file: ./Caddyfile

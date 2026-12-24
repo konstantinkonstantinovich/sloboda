@@ -10,6 +10,8 @@ services:
       - "${PORT:-8000}:8000"
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-}
+      # 1: rooms are not listed, players join by link or code only
+      PRIVATE_ROOMS: ${PRIVATE_ROOMS:-0}
     volumes:
       - rooms:/data
     read_only: true

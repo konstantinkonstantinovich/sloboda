@@ -1,0 +1,16 @@
+# The game on a port of its own, for servers where 80 and 443 are taken. Plain HTTP:
+# put it behind the existing proxy of the server to get HTTPS.
+version: "3.8"
+
+services:
+  game:
+    environment:
+      # 1 only when a proxy of yours forwards the players here
+      TRUST_PROXY: "${TRUST_PROXY:-0}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+    ports:
+      # host mode keeps the real addresses of the players
+      - target: 8000
+        published: ${HTTP_PORT}
+        protocol: tcp
+        mode: host
