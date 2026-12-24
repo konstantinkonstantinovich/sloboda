@@ -308,7 +308,7 @@ class World {
   setGame(G) {
     this.G = G; this.T = Rules.topo(G.map); const T = this.T;
     this.land.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); }); this.land.clear(); this.sites = {}; this.anims.clear(); this.spin = []; this.bob = []; this.mills = []; this.smoke = []; this.clearMarks();
-    this.tm = new Map(T.tiles.map(t => [t.q + '|' + t.r, t.id])); this.rnd = mulberry(G.seed ^ 991);
+    this.tm = new Map(T.tiles.map(t => [t.q + '|' + t.r, t.id])); this.rnd = mulberry((G.look ?? G.seed) ^ 991);
     // height grid
     const ex = Math.max(...T.tiles.map(t => Math.abs(t.x))) + INR + 6, ez = Math.max(...T.tiles.map(t => Math.abs(t.z))) + S + 6, c = 0.17, n = Math.ceil(2 * ex / c) + 1, m = Math.ceil(2 * ez / c) + 1;
     const g = this.grid = { x: -ex, z: -ez, c, n, m, h: new Float32Array(n * m) }; this.ext = [ex, ez];

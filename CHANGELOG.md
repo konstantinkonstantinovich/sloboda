@@ -1,0 +1,26 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
+
+## [1.1.0-beta.1] - 2026-12-24
+
+### Added
+
+- Game mode picker: against the computer, on one screen, or over a local network.
+- LAN server (`npm start`) with rooms, a QR code for joining, trade offers between devices, reconnecting, and the computer standing in for a missing player.
+- "Коло" map: a regular hexagon of 19 lands, now the default.
+- The version number in the main menu and the game menu.
+- Server tests that play complete games over HTTP.
+
+### Changed
+
+- The rules reject malformed actions before changing anything.
+
+## [1.0.0] - 2026-12-24
+
+### Added
+
+- First release: 2-4 players on one screen with optional computer opponents, three maps, animated construction, trading, cards, a mounted raider and autosave.
+
+[1.1.0-beta.1]: https://github.com/konstantinkonstantinovich/sloboda/compare/v1.0.0...develop
+[1.0.0]: https://github.com/konstantinkonstantinovich/sloboda/releases/tag/v1.0.0

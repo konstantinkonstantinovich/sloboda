@@ -1,24 +1,31 @@
 # Sloboda: notes for Claude
 
-A browser 3D strategy game on three.js for 2-4 players sharing one screen. Code, comments, documentation and commit messages are in English. The text players see in the game is in Ukrainian.
+A browser 3D strategy game on three.js for 2-4 players: against the computer, on one screen, or over a local network. Code, comments, documentation and commit messages are in English. The text players see in the game is in Ukrainian.
 
 ## Commands
 
 - `npm run build` assembles `index.html` from `src/`. Run it after every change in `src/` and commit the result together with the change.
-- `npm test` checks the rules, the balance and complete games between computer players. Run it after changing `src/rules.js`.
-- Preview: `python3 -m http.server 8000`, or just open `index.html`.
+- `npm test` checks the rules, the balance, complete games between computer players and the LAN server. Run it after changing `src/rules.js` or `server/`.
+- `npm start` runs the LAN server on port 8000. It is also the way to preview; opening `index.html` directly works too, but without network play.
 
 `index.html` is generated, so never edit it by hand. There are no packages, bundler or minifier, and none should be added.
 
-`main` is served by GitHub Pages at https://konstantinkonstantinovich.github.io/sloboda/, so every push to it goes live.
+## Branches and versions
+
+- Work goes to `develop`. `main` holds releases only: GitHub Pages serves it at https://konstantinkonstantinovich.github.io/sloboda/, so every push to it goes live.
+- The version lives in `package.json`; `build.sh` puts it into the page. On `develop` it carries a pre-release suffix: `1.1.0-beta.1`.
+- Raise it with `npm version <version> --no-git-tag-version`, which also rebuilds `index.html`. Patch: fixes. Minor: new features. Major: saves or the network protocol stop being compatible.
+- Describe every visible change in `CHANGELOG.md`.
+- To release: drop the suffix, date the changelog entry, merge `develop` into `main`, tag the commit `v<version>`. Release only when asked to.
 
 ## Structure
 
-Three files are joined into one page, in this order:
+Four files are joined into one page, in this order:
 
 1. `src/rules.js`: a classic script exposing the global `Rules`. It touches neither the DOM nor three.js, so it also runs in Node.
 2. `src/scene.js`: an ES module with the `World` class, the `Sound` object and shared data (`PLAYER`, `iconSVG`).
-3. `src/ui.js`: the continuation of the same module, so it sees everything from `scene.js`. All of its code sits inside a `{ }` block.
+3. `src/net.js`: the `Link` class, the browser side of network play. Same module.
+4. `src/ui.js`: the end of the same module, so it sees everything above. All of its code sits inside a `{ }` block.
 
 ### Rules (`rules.js`)
 
@@ -33,7 +40,18 @@ Three files are joined into one page, in this order:
 
 `dispatch(action)` → `Rules.act` → `show(event)` one by one with animations → `next()`. The state changes at once while the show is still running, so do not call `draw()` before the player should see the outcome (for example, before the dice stop). `epoch` interrupts the show when the game is closed.
 
+In a network game `net` is set: `dispatch` sends the action to the server, `heard` receives messages, and `pump` plays the received moves one after another. The client never runs `Rules.act` there and never moves for the computer.
+
 Player names are typed by people: put them into HTML only through `esc()`.
+
+### LAN server (`server/`)
+
+- `room.cjs` owns the real state; `index.cjs` is plain HTTP with server-sent events. No dependencies.
+- Clients get `Rules.view(G, player)` and `Rules.eventFor(event, player)`: random state, deck order and other hands never leave the server. A new secret in `G` or in an event must be hidden there and covered by a test.
+- `G.look` seeds the scenery. The real `G.seed` stays on the server because it would reveal the dice.
+- Everything from the network is untrusted: `Rules.act` must reject malformed values before changing the state.
+- A `Fail` carries a message for the player; any other error is a bug and is logged.
+- The computer waits for `showTime(events)`, so update `SHOW` when animations get longer or shorter.
 
 ### Scene (`scene.js`)
 
@@ -60,7 +78,7 @@ Player names are typed by people: put them into HTML only through `esc()`.
 
 - **Old saves must open.** A change to the fields of `G` needs a migration in `Rules.upgrade()` and a test. Do not alter the shape of a map: add a new one and mark the old one `old: true`.
 - The game is original: do not add names, logos, artwork or characters from other games.
-- three.js is pinned to 0.170.0 in `build.sh`. Allowed script sources: cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com.
-- The page also works inside a sandboxed frame: no `alert`, `confirm`, `window.open` or requests to other sites. Use `localStorage` only inside `try/catch`.
+- three.js is pinned to 0.170.0 in `build.sh`. Allowed script sources: cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com. The QR code library is pinned to qrcode-generator 1.4.4 in `ui.js` and is optional.
+- The page also works inside a sandboxed frame: no `alert`, `confirm`, `window.open` or requests to other sites. Requests to the LAN server happen only when `Link.here` is true. Use `localStorage` only inside `try/catch`.
 - Respect `prefers-reduced-motion`. Check the layout at 390, 720 and 1440 px wide.
 - In-game Ukrainian text: numerals go through `plural()`, no emoji.

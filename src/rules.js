@@ -22,6 +22,7 @@ const Rules = (() => {
   };
   // map shapes: rows of hexes, odd rows are shifted half a hex to the right
   const MAPS = {
+    kolo: { name: 'Коло', note: '19 земель, класичний розмір', rows: ['.###.', '####.', '#####', '####.', '.###.'] },
     pidkova: { name: 'Підкова', note: '18 земель довкола затоки', rows: ['.###.', '####.', '##.##', '##.#.', '##.##', '.....'] },
     skis: { name: 'Навскіс', note: '17 земель, острів по діагоналі', rows: ['###..', '####.', '.####', '.###.', '..###', '.....'] },
     velyka21: { old: true, name: 'Велика земля', note: '21 земля', rows: ['.####', '#####', '#####', '####.', '.###.'] },
@@ -123,7 +124,7 @@ const Rules = (() => {
     return G;
   }
 
-  function newGame({ map = 'pidkova', goal = 10, players, seed = (Math.random() * 2 ** 31) | 0 }) {
+  function newGame({ map = 'kolo', goal = 10, players, seed = (Math.random() * 2 ** 31) | 0 }) {
     const T = topo(map), N = T.tiles.length;
     const G = { v: 1, map, goal, seed, rng: seed, players: players.map(p => ({ name: p.name, color: p.color, bot: !!p.bot, res: [0, 0, 0, 0, 0], cards: [], guards: 0, road: 0 })) };
     const lands = [5], w = [0, 2, 3, 1, 4]; // one barrow, the rest split evenly
@@ -226,6 +227,8 @@ const Rules = (() => {
   function act(G, a) {
     const ev = [], T = topo(G.map), p = G.cur, P = G.players[p];
     const no = why => { throw new Error(why); };
+    // actions may come over the network, so malformed values are rejected before anything changes
+    const vec = v => Array.isArray(v) && v.length === 5 && v.every(n => Number.isInteger(n) && n >= 0);
     const need = (...ph) => ph.includes(G.phase) || no('Зараз цього зробити не можна');
     const pay = k => { can(G, p, k) || no('Бракує ресурсів'); COST[k].forEach((c, i) => { P.res[i] -= c; }); ev.push({ t: 'pay', p, res: COST[k].slice() }); };
     const awards = () => {
@@ -289,22 +292,22 @@ const Rules = (() => {
       case 'roll': {
         need('roll');
         const d = [1 + Math.floor(rnd(G) * 6), 1 + Math.floor(rnd(G) * 6)], n = d[0] + d[1];
-        G.dice = d; G.stats.rolls[n]++; ev.push({ t: 'dice', d });
+        G.dice = d; G.stats.rolls[n]++; ev.push({ t: 'dice', p, d });
         if (n === 7) {
           G.need = G.players.map(q => (sum(q.res) > 7 ? Math.floor(sum(q.res) / 2) : 0));
-          G.back = 'main'; G.phase = G.need.some(x => x) ? 'discard' : 'raid'; ev.push({ t: 'seven' });
+          G.back = 'main'; G.phase = G.need.some(x => x) ? 'discard' : 'raid'; ev.push({ t: 'seven', p });
         } else { G.phase = 'main'; produce(n); }
         break;
       }
       case 'discard': {
         need('discard'); const q = a.p, Q = G.players[q];
-        (G.need[q] > 0 && sum(a.res) === G.need[q] && a.res.every((n, i) => n >= 0 && n <= Q.res[i])) || no('Невірна кількість');
+        (Number.isInteger(q) && vec(a.res) && G.need[q] > 0 && sum(a.res) === G.need[q] && a.res.every((n, i) => n >= 0 && n <= Q.res[i])) || no('Невірна кількість');
         a.res.forEach((n, i) => { Q.res[i] -= n; }); G.need[q] = 0; ev.push({ t: 'discard', p: q, n: sum(a.res) });
         if (!G.need.some(x => x)) G.phase = 'raid';
         break;
       }
       case 'raid': {
-        need('raid'); (a.tile !== G.raider && T.tiles[a.tile]) || no('Печеніг має піти на іншу землю');
+        need('raid'); (Number.isInteger(a.tile) && a.tile !== G.raider && T.tiles[a.tile]) || no('Печеніг має піти на іншу землю');
         const from = G.raider; G.raider = a.tile;
         if (G.tiles[from].num) G.tiles[from].rich = true;
         ev.push({ t: 'raid', p, from, to: a.tile });
@@ -323,7 +326,7 @@ const Rules = (() => {
         G.played && no('За хід можна зіграти лише одну картку');
         const i = P.cards.findIndex(c => c.k === a.k && c.turn < G.turn); (i >= 0 && a.k !== 'bard') || no('Цю картку ще не можна зіграти');
         if (a.k === 'toloka' && !spots(G, p, 'road').length) no('Немає де прокладати шлях');
-        if (a.k === 'wagon' && !(a.res && sum(a.res) === 2 && a.res.every(n => n >= 0))) no('Оберіть два ресурси');
+        if (a.k === 'wagon' && !(vec(a.res) && sum(a.res) === 2)) no('Оберіть два ресурси');
         P.cards.splice(i, 1); G.played = true; ev.push({ t: 'play', p, k: a.k });
         if (a.k === 'guard') {
           P.guards++; G.back = G.phase; G.phase = 'raid';
@@ -336,14 +339,14 @@ const Rules = (() => {
         break;
       }
       case 'bank': {
-        need('main'); const r = rates(G, p)[a.give];
+        need('main'); [a.give, a.get].every(i => Number.isInteger(i) && RES[i]) || no('Такого ресурсу немає'); const r = rates(G, p)[a.give];
         (a.give !== a.get && P.res[a.give] >= r) || no('Для обміну треба ' + r + ' ' + RES_GEN[a.give]);
         P.res[a.give] -= r; P.res[a.get]++; ev.push({ t: 'bank', p, give: a.give, get: a.get, r });
         break;
       }
       case 'trade': {
         need('main'); const Q = G.players[a.with];
-        (a.with !== p && Q && sum(a.give) && sum(a.get) && a.give.every((n, i) => n >= 0 && P.res[i] >= n) && a.get.every((n, i) => n >= 0 && Q.res[i] >= n) && a.give.every((n, i) => !(n && a.get[i]))) || no('Така угода неможлива');
+        (Number.isInteger(a.with) && a.with !== p && Q && vec(a.give) && vec(a.get) && sum(a.give) && sum(a.get) && a.give.every((n, i) => n >= 0 && P.res[i] >= n) && a.get.every((n, i) => n >= 0 && Q.res[i] >= n) && a.give.every((n, i) => !(n && a.get[i]))) || no('Така угода неможлива');
         a.give.forEach((n, i) => { P.res[i] -= n; Q.res[i] += n; }); a.get.forEach((n, i) => { P.res[i] += n; Q.res[i] -= n; });
         ev.push({ t: 'trade', p, with: a.with, give: a.give, get: a.get });
         break;
@@ -385,8 +388,8 @@ const Rules = (() => {
     if (count(G, p, false) < 5 && spots(G, p, 'road').some(e => roadVal(G, e, p) > 3)) return 'road';
     return spots(G, p, 'town').length ? 'town' : 'card';
   }
-  function bot(G) {
-    const p = actor(G), P = G.players[p], T = topo(G.map);
+  function bot(G, p = actor(G)) {
+    const P = G.players[p], T = topo(G.map);
     if (G.phase === 'discard') {
       const have = P.res.slice(), out = [0, 0, 0, 0, 0], keep = COST[target(G, p)];
       for (let n = G.need[p]; n > 0; n--) { const i = best([0, 1, 2, 3, 4].filter(i => have[i] > 0), i => have[i] - 1.5 * keep[i]); have[i]--; out[i]++; }
@@ -429,5 +432,18 @@ const Rules = (() => {
     const loss = i => (Q.res[i] - get[i] < c[i] ? 2.2 : 0.8);
     return give.reduce((s, n, i) => s + n * w(i), 0) > get.reduce((s, n, i) => s + n * loss(i), 0) + 0.15;
   }
-  return { S, upgrade, RES, RES_GEN, LAND, LAND_UA, COST, LIMIT, CARDS, MAPS, topo, newGame, act, bot, actor, score, rates, spots, can, count, roadsOf, longest, pips, sum, wouldAccept };
+
+  /* what player me may know: no random state, no deck order, only totals for the other hands */
+  function view(G, me) {
+    const V = JSON.parse(JSON.stringify(G)); delete V.rng; delete V.seed; V.deck = V.deck.map(() => null);
+    if (G.phase !== 'over') V.players.forEach((p, i) => { if (i !== me) { p.res = [sum(p.res), 0, 0, 0, 0]; p.cards = p.cards.map(() => ({ k: null, turn: 0 })); } });
+    return V;
+  }
+  function eventFor(e, me) {
+    const { r, k, ...rest } = e;
+    if (e.t === 'steal' && me !== e.from && me !== e.to) return { ...rest };
+    if (e.t === 'buy' && me !== e.p) return { ...rest };
+    return e;
+  }
+  return { S, upgrade, view, eventFor, RES, RES_GEN, LAND, LAND_UA, COST, LIMIT, CARDS, MAPS, topo, newGame, act, bot, actor, score, rates, spots, can, count, roadsOf, longest, pips, sum, wouldAccept };
 })();

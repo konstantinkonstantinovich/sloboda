@@ -10,7 +10,7 @@ const seats = n => Array.from({ length: n }, (_, i) => ({ name: 'P' + i, color: 
 const game = (map, seed, n = 4) => R.newGame({ map, seed, goal: 10, players: seats(n) });
 
 test('number of lands on each map', () => {
-  assert.deepEqual(maps.map(m => [m, R.topo(m).tiles.length]), [['pidkova', 18], ['skis', 17], ['velyka', 24]]);
+  assert.deepEqual(maps.map(m => [m, R.topo(m).tiles.length]), [['kolo', 19], ['pidkova', 18], ['skis', 17], ['velyka', 24]]);
 });
 
 for (const map of maps) test('even layout: ' + map, () => {
@@ -32,8 +32,8 @@ for (const map of maps) test('even layout: ' + map, () => {
 });
 
 test('games finish and resources never go negative', () => {
-  for (let i = 0; i < 270; i++) {
-    let G = game(maps[i % 3], i * 977 + 5, 2 + (Math.floor(i / 3) % 3)), steps = 0;
+  for (let i = 0; i < 300; i++) {
+    let G = game(maps[i % maps.length], i * 977 + 5, 2 + (Math.floor(i / maps.length) % 3)), steps = 0;
     while (G.phase !== 'over') {
       assert.ok(++steps < 20000, 'the game is stuck in a loop');
       R.act(G, R.bot(G));

@@ -2,7 +2,7 @@
 /* ───────────── Interface and turn flow ───────────── */
 {
 const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const { RES, COST, CARDS, MAPS, LIMIT, sum } = Rules, KEY = 'sloboda.v1', PREF = 'sloboda.prefs';
+const VERSION = '__VERSION__', { RES, COST, CARDS, MAPS, LIMIT, sum } = Rules, KEY = 'sloboda.v1', PREF = 'sloboda.prefs';
 const wait = ms => new Promise(r => setTimeout(r, ms / W.speed));
 const GLYPH = {
   road: '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7.500 3h3L8 21H3zM13.500 3h3L21 21h-5zM11 4h2v3h-2zM11 10h2v4h-2zM11 17h2v4h-2z"/></svg>',
@@ -11,40 +11,122 @@ const GLYPH = {
   card: '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M6 2h12a2 2 0 012 2v16a2 2 0 01-2 2H6a2 2 0 01-2-2V4a2 2 0 012-2zm6 5l-4 5 4 5 4-5z"/></svg>',
   swap: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h15l-4-4M20 16H5l4 4"/></svg>',
   guard: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l8 3v6c0 5.500-3.400 9-8 11-4.600-2-8-5.500-8-11V5z"/></svg>',
+  solo: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3a4 4 0 110 8 4 4 0 010-8zM4 21c0-5 3.500-8 8-8s8 3 8 8z"/></svg>',
+  hot: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M8 4a3.500 3.500 0 110 7 3.500 3.500 0 010-7zM17 6a3 3 0 110 6 3 3 0 010-6zM1 20c0-5 3-7.500 7-7.500s7 2.500 7 7.500zM16.500 20c0-2.500-.6-4.500-1.700-6 4.300-1.300 8.200 1 8.200 6z"/></svg>',
+  net: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"><path d="M2.500 9.500a13.500 13.500 0 0119 0M6 13.200a8.500 8.500 0 0112 0M9.300 16.700a3.800 3.800 0 015.400 0"/><circle cx="12" cy="20" r="1.300" fill="currentColor"/></svg>',
   hand: '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 7l8-3 5 13-8 3z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M14 5l7 1.500L18.500 19l-3-.6"/></svg>',
 };
 const NAME = { road: 'Шлях', hutir: 'Хутір', town: 'Містечко', card: 'Картка' };
-let W, G = null, busy = false, mode = null, seen = -1, open = false, privacy = true, epoch = 0;
+let W, G = null, busy = false, mode = null, seen = -1, open = false, privacy = true, epoch = 0, net = null, room = null, kind = '', reTrade = null;
 
 /* ── menu ── */
-const cfg = { map: 'pidkova', goal: 10, seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-']] };
+const cfg = { mode: 'hot', name: '', foes: 2, map: 'kolo', goal: 10, seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-']] };
 try { const p = JSON.parse(localStorage.getItem(PREF)); if (p?.seats?.length === 4 && MAPS[p.map]) { Object.assign(cfg, p); if (MAPS[cfg.map].old) cfg.map = 'velyka'; privacy = p.privacy !== false; Sound.on = p.sound !== false; } } catch {}
 const prefs = () => { try { localStorage.setItem(PREF, JSON.stringify({ ...cfg, privacy, sound: Sound.on })); } catch {} };
 const miniMap = rows => `<svg viewBox="-1 -1 ${rows[0].length * 1.73 + 2} ${rows.length * 1.5 + 1.5}" aria-hidden="true">${rows.map((r, j) => [...r].map((c, i) => { if (c !== '#') return ''; const x = 0.87 + i * 1.73 + (j & 1) * 0.87, y = 1 + j * 1.5, f = ['#4f7a3a', '#c98a2b', '#8aa84a', '#b65f38', '#a9c6d1'][(i * 3 + j * 2) % 5]; return `<path fill="${f}" d="${[0, 1, 2, 3, 4, 5].map(k => (k ? 'L' : 'M') + (x + Math.cos((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2) + ' ' + (y + Math.sin((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2)).join('')}Z"/>`; }).join('')).join('')}</svg>`;
+const MODES = { solo: ['Проти комп’ютера', 'ви самі'], hot: ['Один екран', 'по черзі'], net: ['По мережі', 'кожен зі свого пристрою'] };
+const pressed = (list, attr, now) => list.map(([v, text]) => `<button type="button" data-${attr}="${v}" aria-pressed="${v === now}">${text}</button>`).join('');
 function menu() {
+  const m = cfg.mode, land = room || cfg; $('ver').textContent = 'Версія ' + VERSION;
+  $('modes').innerHTML = Object.entries(MODES).map(([k, [t, n]]) => `<button type="button" data-mode="${k}" aria-pressed="${m === k}">${GLYPH[k]}<span>${t}</span><small>${n}</small></button>`).join('');
+  $('paneSolo').hidden = m !== 'solo'; $('paneHot').hidden = $('privRow').hidden = m !== 'hot'; $('paneNet').hidden = m !== 'net'; $('paneLand').hidden = m === 'net' && (!Link.here || (room && room.you !== room.host));
+  if (document.activeElement !== $('soloName')) $('soloName').value = cfg.name;
+  $('foes').innerHTML = pressed([[1, '1 <small>суперник</small>'], [2, '2 <small>суперники</small>'], [3, '3 <small>суперники</small>']], 'f', cfg.foes);
   $('seats').innerHTML = cfg.seats.map(([n, t], i) => `<div class="seat ${t === '-' ? 'off' : ''}"><i style="background:${PLAYER[i].css}"></i><input id="nm${i}" maxlength="14" autocomplete="off" aria-label="Ім'я гравця ${i + 1}" value="${esc(n)}"><select id="ty${i}" aria-label="Хто керує гравцем ${i + 1}"><option value="h">Людина</option><option value="b">Комп'ютер</option><option value="-">Не грає</option></select></div>`).join('');
   cfg.seats.forEach(([, t], i) => { $('ty' + i).value = t; $('ty' + i).onchange = e => { cfg.seats[i][1] = e.target.value; e.target.parentNode.classList.toggle('off', e.target.value === '-'); check(); prefs(); }; $('nm' + i).oninput = e => { cfg.seats[i][0] = e.target.value; prefs(); }; });
-  $('maps').innerHTML = Object.entries(MAPS).filter(([, m]) => !m.old).map(([k, m]) => `<button type="button" data-m="${k}" aria-pressed="${cfg.map === k}">${miniMap(m.rows)}<span>${m.name}</span><small>${m.note}</small></button>`).join('');
-  $('goal').innerHTML = [[8, 'швидко'], [10, 'звично'], [12, 'довго']].map(([g, t]) => `<button type="button" data-g="${g}" aria-pressed="${cfg.goal === g}">${g} <small>${t}</small></button>`).join('');
-  $('priv').checked = privacy; check();
+  $('maps').innerHTML = Object.entries(MAPS).filter(([, x]) => !x.old).map(([k, x]) => `<button type="button" data-m="${k}" aria-pressed="${land.map === k}">${miniMap(x.rows)}<span>${x.name}</span><small>${x.note}</small></button>`).join('');
+  $('goal').innerHTML = pressed([[8, '8 <small>швидко</small>'], [10, '10 <small>звично</small>'], [12, '12 <small>довго</small>']], 'g', land.goal);
+  $('priv').checked = privacy; if (m === 'net') netPane(); check();
 }
-const check = () => { const n = cfg.seats.filter(s => s[1] !== '-').length; if (W) { $('start').disabled = n < 2; $('wait').textContent = n < 2 ? 'Потрібно щонайменше два гравці.' : ''; } };
-$('maps').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { cfg.map = b.dataset.m; menu(); prefs(); } };
-$('goal').onclick = e => { const b = e.target.closest('[data-g]'); if (b) { cfg.goal = +b.dataset.g; menu(); prefs(); } };
+const check = () => {
+  if (!W) return; const m = cfg.mode, n = m === 'hot' ? cfg.seats.filter(s => s[1] !== '-').length : m === 'net' && room ? room.seats.filter(Boolean).length : 2, few = n < 2;
+  const s = $('start'); s.disabled = few; s.hidden = m === 'net' && (!Link.here || !!(room && room.you !== room.host)); s.textContent = m === 'net' && !room ? 'Створити кімнату' : 'Почати партію';
+  $('wait').textContent = few ? (m === 'net' ? 'Зачекайте на гравців або додайте комп’ютер.' : 'Потрібно щонайменше два гравці.') : ''; again();
+};
+/* the button that returns to an unfinished game */
+const again = () => { $('resume').hidden = cfg.mode === 'net' ? !(Link.here && !room && Link.load()) : cfg.mode === 'hot' ? !saved() || saved().solo : !saved()?.solo; $('resume').textContent = cfg.mode === 'net' ? 'Повернутися до кімнати' : 'Продовжити збережену'; };
+$('modes').onclick = e => { const b = e.target.closest('[data-mode]'); if (!b || room) { if (b && b.dataset.mode !== 'net') $('wait').textContent = 'Спершу вийдіть із кімнати.'; return; } cfg.mode = b.dataset.mode; menu(); prefs(); };
+$('foes').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { cfg.foes = +b.dataset.f; menu(); prefs(); } };
+$('soloName').oninput = e => { cfg.name = e.target.value; prefs(); };
+
+/* ── rooms ── */
+let rooms = null, poll = 0, asked = /^#[A-Z]{4}$/.test(location.hash) ? location.hash.slice(1) : '';
+function netPane() {
+  const el = $('paneNet'); if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && !room) return netList();
+  if (!Link.here) { el.innerHTML = `<h2>Як зіграти по мережі</h2><p>Один комп’ютер запускає сервер гри, решта під’єднується з телефонів чи ноутбуків у тому самому Wi-Fi. Ця сторінка відкрита без сервера, тож:</p><ol><li>Завантажте гру з <a href="https://github.com/konstantinkonstantinovich/sloboda" target="_blank" rel="noopener">GitHub</a> і встановіть Node.js.</li><li>У папці гри виконайте <code>npm start</code>.</li><li>Відкрийте на кожному пристрої адресу, яку покаже термінал.</li></ol>`; return; }
+  if (!room) { el.innerHTML = `<label class="field">Ваше ім’я<input id="netName" maxlength="14" autocomplete="off" value="${esc(cfg.name)}"></label><h2>Відкриті кімнати</h2><div id="roomList"></div>`; $('netName').oninput = e => { cfg.name = e.target.value; prefs(); }; netList(); return; }
+  const host = room.you === room.host, url = (rooms?.urls?.find(u => u === location.origin) || (/localhost|127\.0\.0\.1/.test(location.hostname) && rooms?.urls?.[0]) || location.origin) + '/#' + room.code;
+  el.innerHTML = `<h2>Кімната ${room.code}</h2><div class="invite"><div>Відкрийте на іншому пристрої в цьому Wi-Fi<b>${esc(url)}</b></div><div id="qr"></div></div>
+    ${room.seats.map((s, i) => `<div class="room ${s ? '' : 'free'}"><i style="background:${PLAYER[i].css}"></i><div>${s ? esc(s.name) : 'Вільне місце'}<small>${!s ? 'чекаємо на гравця' : [i === room.you && 'це ви', s.bot && 'комп’ютер', i === room.host && 'господар кімнати', !s.bot && !s.online && 'немає зв’язку'].filter(Boolean).join(', ') || 'на зв’язку'}</small></div>${!host || i === room.you ? '' : s ? `<button type="button" data-free="${i}">Звільнити</button>` : `<button type="button" data-bot="${i}">Комп’ютер</button>`}</div>`).join('')}
+    ${host ? '' : `<p class="note">${esc(MAPS[room.map].name)}, до ${room.goal} слави. Партію почне ${esc(room.seats[room.host]?.name || 'господар')}.</p>`}<div class="acts"><button type="button" data-leave>Вийти з кімнати</button></div>`;
+  qr(url);
+}
+function netList() {
+  const el = $('roomList'); if (!el) return; const list = rooms?.rooms || [];
+  el.innerHTML = rooms?.error ? `<p class="note">${esc(rooms.error)}</p>` : list.map(r => `<div class="room"><i style="background:var(--ink)"></i><div>${esc(r.host || '?')}, кімната ${esc(r.code)}<small>${esc(MAPS[r.map]?.name || '')}, до ${+r.goal} слави, гравців: ${+r.taken} з 4</small></div><button type="button" class="${r.code === asked ? 'go' : ''}" data-join="${esc(r.code)}">Приєднатися</button></div>`).join('') || '<p class="note">Поки що немає. Створіть свою або зачекайте, доки її створить хтось інший.</p>';
+}
+async function netPoll() { clearTimeout(poll); if (cfg.mode === 'net' && Link.here && !G && !$('title').hidden) { rooms = await Link.call('rooms'); if (!room && !G) netList(); } poll = setTimeout(netPoll, 2500); }
+let qrFor = '', qrSvg = '';
+function qr(url) { // drawn by a small library from the CDN; without it the address alone is enough
+  const put = () => { const el = $('qr'); if (el) el.innerHTML = qrSvg; }; if (qrFor === url) return put();
+  const draw = () => { try { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); const n = q.getModuleCount(); let d = ''; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + 3} ${y + 3}h1v1h-1z`; qrFor = url; qrSvg = `<svg viewBox="0 0 ${n + 6} ${n + 6}" role="img" aria-label="QR-код з адресою кімнати" shape-rendering="crispEdges"><path fill="#14212b" d="${d}"/></svg>`; put(); } catch {} };
+  if (window.qrcode) return draw(); const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js'; s.onload = draw; document.head.append(s);
+}
+$('paneNet').onclick = async e => {
+  const b = e.target.closest('button'); if (!b) return; const d = b.dataset; Sound.wake();
+  if (d.join) return enter(await Link.call(`rooms/${d.join}/join`, { name: cfg.name }));
+  if (d.bot) ask('bot', { seat: +d.bot, on: true }); if (d.free) ask('bot', { seat: +d.free, on: false });
+  if ('leave' in d) { await net?.do('leave'); quit(true); menu(); }
+};
+/* sends a request to the room and shows the refusal, if any */
+async function ask(op, data) { const r = await net.do(op, data); if (r.error) { G ? toast(esc(r.error)) : $('wait').textContent = r.error; } return !r.error; }
+function enter(r) { if (r.error) { $('wait').textContent = r.error; return; } net?.close(); net = new Link(r, heard); }
+function quit(forget) { net?.close(forget); net = room = null; reTrade = null; if (location.hash) history.replaceState(null, '', location.pathname); asked = ''; }
+
+/* ── messages from the server ── */
+function heard(m) {
+  if (m.t === 'lobby') { if (G) leaveTable(); room = m; cfg.mode = 'net'; if (!rooms) Link.call('rooms').then(r => { rooms = r; if (room) netPane(); }); return menu(); }
+  if (m.t === 'game') { room = null; if (G && net.seq === m.seq && !net.queue.length) { net.host = m.host; people(m.crowd); offered(m.offer); busy = false; return next(); } Object.assign(net, { me: m.me, seq: m.seq, host: m.host, crowd: m.crowd, offer: null, queue: [], code: m.code }); G = m.G; const log = m.history.flatMap(lines); begin(Object.assign(m.G, { log })); return offered(m.offer); }
+  if (m.t === 'act') { net.queue.push(m); return pump(); }
+  if (m.t === 'people') { net.host = m.host; return people(m.crowd); }
+  if (m.t === 'offer') return offered(m.offer);
+  if (m.t === 'down') return G ? hint('Зв’язок утрачено, відновлюємо…') : ($('wait').textContent = 'Зв’язок утрачено, відновлюємо…');
+  if (m.t === 'up') return G ? hint('') : check();
+  if (m.t === 'closed') { quit(true); if (G) leaveTable(); menu(); $('wait').textContent = m.why || 'Кімнату закрито.'; }
+}
+function people(crowd) { if (!G) return; net.crowd = crowd; crowd.forEach((c, i) => { G.players[i].bot = c.bot; }); draw(); }
+/* plays the received moves one after another; a device that fell far behind jumps to the latest state */
+async function pump() {
+  if (net.pumping) return; net.pumping = true; const me = epoch, mine = net;
+  while (net === mine && net.queue.length && epoch === me) {
+    if (net.queue.length > 8) { const all = net.queue.splice(0), last = all[all.length - 1], log = G.log; G = last.G; all.forEach(m => m.ev.forEach(x => log.push(...lines(x)))); net.seq = last.seq; G.log = log.slice(-120); net.pumping = false; return begin(G); }
+    const m = net.queue.shift(), log = G.log; G = Object.assign(m.G, { log }); net.seq = m.seq; busy = true; if (m.ev.some(x => x.t === 'dice' || x.t === 'build')) hint('');
+    W.speed = W.base * (net.queue.length > 2 ? 3 : 1); for (const x of m.ev) { await show(x); if (epoch !== me) { mine.pumping = false; return; } record(x); } W.speed = W.base;
+    if (!net?.queue.length) { busy = false; next(); }
+  }
+  mine.pumping = false;
+}
+$('maps').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; if (room) return ask('setup', { map: b.dataset.m }); cfg.map = b.dataset.m; menu(); prefs(); };
+$('goal').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; if (room) return ask('setup', { goal: +b.dataset.g }); cfg.goal = +b.dataset.g; menu(); prefs(); };
 $('priv').onchange = e => { privacy = e.target.checked; prefs(); };
 $('howto').onclick = () => rules();
-$('setup').onsubmit = e => {
-  e.preventDefault(); Sound.wake(); const players = cfg.seats.map(([n, t], i) => ({ name: n.trim() || 'Гравець ' + (i + 1), color: i, bot: t === 'b', t })).filter(p => p.t !== '-'); if (players.length < 2) return;
-  begin(Object.assign(Rules.newGame({ map: cfg.map, goal: cfg.goal, players }), { log: [] }));
+$('setup').onsubmit = async e => {
+  e.preventDefault(); if ($('start').hidden || $('start').disabled) return; Sound.wake(); const m = cfg.mode;
+  if (m === 'net') return room ? ask('start') : enter(await Link.call('rooms', { name: cfg.name, map: cfg.map, goal: cfg.goal }));
+  const names = ['Мотря', 'Остап', 'Соломія', 'Панас'].filter(n => n !== cfg.name.trim());
+  const players = m === 'solo' ? [{ name: cfg.name.trim() || 'Ви', color: 0, bot: false }, ...names.slice(0, cfg.foes).map((name, i) => ({ name, color: i + 1, bot: true }))]
+    : cfg.seats.map(([n, t], i) => ({ name: n.trim() || 'Гравець ' + (i + 1), color: i, bot: t === 'b', t })).filter(p => p.t !== '-'); if (players.length < 2) return;
+  begin(Object.assign(Rules.newGame({ map: cfg.map, goal: cfg.goal, players }), { log: [], solo: m === 'solo' }));
 };
 const saved = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s?.v === 1 && MAPS[s.map] && s.phase !== 'over' ? Rules.upgrade(s) : null; } catch { return null; } };
-const save = () => { try { G.phase === 'over' ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, JSON.stringify(G)); } catch {} };
-$('resume').onclick = () => { Sound.wake(); const s = saved(); if (s) begin(s); };
+const save = () => { if (net) return; try { G.phase === 'over' ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, JSON.stringify(G)); } catch {} };
+$('resume').onclick = () => { Sound.wake(); if (cfg.mode === 'net') return enter(Link.load()); const s = saved(); if (s) begin(s); };
 
 function begin(g) {
   G = g; epoch++; busy = false; mode = null; seen = -1; open = false; W.idle = false; W.homeSave = null; W.dshow = 0; $('title').hidden = true; $('hud').hidden = false; draw(); W.setGame(G); size(); toast(''); save(); next();
 }
-function toMenu() { epoch++; G = null; W.anims.clear(); W.clearMarks(); W.dshow = 0; $('dlg').close(); $('hud').hidden = true; $('title').hidden = false; $('resume').hidden = !saved(); demo(); }
+function toMenu() { if (net) quit(false); leaveTable(); menu(); }
+function leaveTable() { epoch++; G = null; busy = false; W.anims.clear(); W.clearMarks(); W.dshow = 0; $('dlg').close(); $('hud').hidden = true; $('title').hidden = false; hint(''); toast(''); demo(); }
 function demo() { // a settled land is shown behind the menu
   let g = Rules.newGame({ map: 'pidkova', goal: 10, seed: 2024, players: [0, 1, 2, 3].map(i => ({ name: '', color: i, bot: true })) }); while (g.turn < 60 && g.phase !== 'over') Rules.act(g, Rules.bot(g));
   W.setGame(g); W.idle = true; size();
@@ -53,11 +135,11 @@ function demo() { // a settled land is shown behind the menu
 /* ── drawing the interface ── */
 const col = p => PLAYER[G.players[p].color], who = p => `<b style="color:${p >= 0 ? '#fff' : ''}">${esc(G.players[p].name)}</b>`;
 const humans = () => G.players.map((p, i) => i).filter(i => !G.players[i].bot);
-function viewer() { const h = humans(); if (h.length === 1) return h[0]; const a = Rules.actor(G); return !G.players[a].bot && (open || !privacy || G.turn === 0) ? a : -1; }
+function viewer() { if (net) return net.me; const h = humans(); if (h.length === 1) return h[0]; const a = Rules.actor(G); return !G.players[a].bot && (open || !privacy || G.turn === 0) ? a : -1; }
 function draw() {
   if (!G) return; const setup = G.turn === 0; if ($('bar').hidden !== setup) { $('bar').hidden = setup; if (!setup) requestAnimationFrame(() => G && size()); }
   const a = Rules.actor(G), me = viewer(), c = col(a), R = document.documentElement.style; R.setProperty('--me', c.css); R.setProperty('--meink', c.ink);
-  $('players').innerHTML = G.players.map((p, i) => { const k = col(i), t = Rules.score(G, i, i !== me); return `<div class="pl ${i === a ? 'on' : ''}" id="pl${i}" style="--c:${k.css};--ci:${k.ink}" title="${esc(p.name)}"><div class="sc" aria-label="Слава">${t}</div><div><div class="nm">${esc(p.name)}</div><div class="st"><span title="Ресурси в руці"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 8l8-4 8 4v9l-8 4-8-4z"/></svg><b>${sum(p.res)}</b></span><span class="opt" title="Картки">${GLYPH.card}<b>${p.cards.length}</b></span><span title="Найдовший шлях" class="${G.long === i ? 'has' : 'opt'}">${GLYPH.road}<b>${p.road}</b></span><span title="Зіграні дружинники" class="${G.guard === i ? 'has' : 'opt opt2'}">${GLYPH.guard}<b>${p.guards}</b></span></div></div></div>`; }).join('');
+  $('players').innerHTML = G.players.map((p, i) => { const k = col(i), t = Rules.score(G, i, i !== me); return `<div class="pl ${i === a ? 'on' : ''} ${net && !net.crowd?.[i]?.online ? 'off' : ''}" id="pl${i}" style="--c:${k.css};--ci:${k.ink}" title="${esc(p.name)}"><div class="sc" aria-label="Слава">${t}</div><div><div class="nm">${esc(p.name)}</div><div class="st"><span title="Ресурси в руці"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 8l8-4 8 4v9l-8 4-8-4z"/></svg><b>${sum(p.res)}</b></span><span class="opt" title="Картки">${GLYPH.card}<b>${p.cards.length}</b></span><span title="Найдовший шлях" class="${G.long === i ? 'has' : 'opt'}">${GLYPH.road}<b>${p.road}</b></span><span title="Зіграні дружинники" class="${G.guard === i ? 'has' : 'opt opt2'}">${GLYPH.guard}<b>${p.guards}</b></span></div></div></div>`; }).join('');
   const P = me >= 0 ? G.players[me] : null, mine = me === a && !busy, main = mine && G.phase === 'main' && G.cur === me && !G.free;
   $('hand').innerHTML = P ? P.res.map((n, i) => `<div class="${n ? '' : 'zero'}" id="hr${i}">${iconSVG(i)}<b>${n}</b>${RES[i]}</div>`).join('') : `<p>${G.players[a].bot ? 'Ходить ' + esc(G.players[a].name) + ', керує комп’ютер.' : 'Ресурси приховано.'}</p>`;
   $('builds').innerHTML = ['road', 'hutir', 'town', 'card'].map(k => {
@@ -67,11 +149,33 @@ function draw() {
     return `<button data-b="${k}" ${ok ? '' : 'disabled'} aria-pressed="${mode === k}" aria-label="${NAME[k]}: ${COST[k].map((n, i) => (n ? n + ' ' + RES[i] : '')).filter(Boolean).join(', ')}">${GLYPH[k]}<span>${NAME[k]}</span><span class="cost">${cost}</span>${me >= 0 ? `<span class="n" title="Залишилось">${left}</span>` : ''}</button>`;
   }).join('') + `<button data-b="swap" ${main && sum(P.res) ? '' : 'disabled'}>${GLYPH.swap}<span>Обмін</span><span class="cost"></span></button><button data-b="mine" ${P && P.cards.length ? '' : 'disabled'}>${GLYPH.hand}<span>Мої картки</span><span class="cost">${P ? P.cards.length : ''}</span></button>`;
   const M = $('main'), hum = me === a; M.disabled = G.phase !== 'over' && !(hum && !busy && !mode && ['roll', 'main'].includes(G.phase) && !G.free);
-  M.innerHTML = G.phase === 'over' ? 'Нова<br> партія' : G.phase === 'roll' ? 'Кинути<br> кубики' : G.phase === 'main' && hum ? 'Завершити<br> хід' : 'Зачекайте'; if (G.dice && !['roll', 'over'].includes(G.phase)) M.innerHTML += `<small>випало ${sum(G.dice)}</small>`;
+  M.innerHTML = net && !hum && G.phase !== 'over' ? `Ходить<br> ${esc(G.players[a].name)}` : G.phase === 'over' ? 'Нова<br> партія' : G.phase === 'roll' ? 'Кинути<br> кубики' : G.phase === 'main' && hum ? 'Завершити<br> хід' : 'Зачекайте'; if (G.dice && !['roll', 'over'].includes(G.phase)) M.innerHTML += `<small>випало ${sum(G.dice)}</small>`;
 }
 let tt; function toast(html, ms = 3600) { clearTimeout(tt); $('toast').innerHTML = html; if (html) tt = setTimeout(() => { $('toast').innerHTML = ''; }, ms); }
 const log = (p, text) => { (G.log ||= []).push([p, text]); if (G.log.length > 120) G.log.shift(); };
-function say(p, text, html) { log(p, text); toast(html || `<b>${esc(G.players[p].name)}</b> ${esc(text)}`); }
+/* the text of an event for the log: pairs of player and phrase */
+const BUILT = { road: 'прокладає шлях', hutir: 'ставить хутір', town: 'розбудовує містечко' };
+function lines(e) {
+  const n = i => G.players[i].name;
+  switch (e.t) {
+    case 'build': return [[e.p, BUILT[e.k]]];
+    case 'dice': return [[e.p ?? G.cur, 'кидає кубики: ' + sum(e.d)]];
+    case 'gain': { const by = {}; e.list.forEach(o => { (by[o.p] ||= [0, 0, 0, 0, 0])[o.r] += o.n; }); return Object.entries(by).map(([p, r]) => [+p, 'отримує ' + list(r)]); }
+    case 'seven': return [[e.p ?? G.cur, 'накликає набіг']];
+    case 'raid': return [[e.p, 'проганяє печеніга на іншу землю']];
+    case 'steal': return [[e.to, `забирає ресурс у гравця ${n(e.from)}`]];
+    case 'discard': return [[e.p, `втрачає ${e.n} ${plural(e.n, 'ресурс', 'ресурси', 'ресурсів')} через набіг`]];
+    case 'buy': return [[e.p, 'купує картку']];
+    case 'play': return [[e.p, `грає картку «${CARDS[e.k].name}»`]];
+    case 'bank': return [[e.p, `міняє в коморі ${e.r} ${Rules.RES_GEN[e.give]} на ${RES[e.get]}`]];
+    case 'trade': return [[e.p, `віддає ${list(e.give)} і отримує ${list(e.get)} від гравця ${n(e.with)}`]];
+    case 'award': return e.p >= 0 ? [[e.p, e.k === 'long' ? 'має найдовший шлях: +2 слави' : 'здобуває звання «Захисник краю»: +2 слави']] : [];
+    default: return [];
+  }
+}
+const record = e => lines(e).forEach(([p, t]) => log(p, t));
+const tell = e => { const l = lines(e)[0]; if (l) say(...l); };
+function say(p, text, html) { toast(html || `<b>${esc(G.players[p].name)}</b> ${esc(text)}`); }
 function hint(text, cancel) { $('hint').hidden = !text; $('hint').firstElementChild.textContent = text || ''; $('cancel').hidden = !cancel; $('hint').style.paddingRight = cancel ? '' : '16px'; }
 
 /* ── choosing a spot ── */
@@ -100,8 +204,8 @@ $('main').onclick = () => { if (busy || !G || $('main').disabled) return; if (G.
 
 /* ── actions and how they are shown ── */
 async function dispatch(a) {
-  if (busy || !G) return; const me = epoch; let ev; try { ev = Rules.act(G, a); } catch (e) { toast(esc(e.message)); return next(); }
-  busy = true; const after = G; save(); try { for (const x of ev) { await show(x, a); if (epoch !== me) return; } } finally { if (epoch === me) busy = false; } if (G === after) { save(); next(); }
+  if (busy || !G) return; const me = epoch; if (net) { busy = true; draw(); if (!await ask('act', { action: a }) && epoch === me) { busy = false; next(); } return; } let ev; try { ev = Rules.act(G, a); } catch (e) { toast(esc(e.message)); return next(); }
+  busy = true; const after = G; save(); try { for (const x of ev) { await show(x); if (epoch !== me) return; record(x); } } finally { if (epoch === me) busy = false; } if (G === after) { save(); next(); }
 }
 function flyRes(r, from, to, delay = 0) {
   if (RM || !from || !to) return; const d = document.createElement('div'); d.className = 'fly'; d.innerHTML = iconSVG(r); document.body.append(d); const b = to.getBoundingClientRect(), x1 = b.left + b.width / 2 - 17, y1 = b.top + b.height / 2 - 17, mx = (from.x + x1) / 2, my = Math.min(from.y, y1) - 70;
@@ -111,40 +215,50 @@ const cen = el => { if (!el) return null; const b = el.getBoundingClientRect(); 
 const slot = (p, r) => (p === viewer() && !$('bar').hidden ? $('hr' + r) : $('pl' + p));
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
 const list = r => r.map((n, i) => (n ? `${n} ${n === 1 ? RES[i] : Rules.RES_GEN[i]}` : '')).filter(Boolean).join(', ');
-async function show(e, act) {
+async function show(e) {
   const T = Rules.topo(G.map);
   if (e.t === 'build') {
-    const V = e.k === 'road' ? T.edges[e.at] : T.verts[e.at]; draw(); say(e.p, { road: 'прокладає шлях', hutir: 'ставить хутір', town: 'розбудовує містечко' }[e.k]);
+    const V = e.k === 'road' ? T.edges[e.at] : T.verts[e.at]; draw(); tell(e);
     W.watch(V.x, V.z); if (W.follow) await wait(420); await W.build(e.k, G.players[e.p].color, e.at); draw();
     if (!(e.k === 'hutir' && G.phase === 'setupR')) { await wait(260); W.unwatch(); }
-  } else if (e.t === 'dice') { hint(''); document.querySelectorAll('#bar button').forEach(b => { b.disabled = true; }); await W.roll(e.d); toast(`<b>${esc(G.players[G.cur].name)}</b>: випало ${sum(e.d)}`); log(G.cur, 'кидає кубики: ' + sum(e.d)); await wait(720); W.hideDice(); await wait(200); }
+  } else if (e.t === 'dice') { hint(''); document.querySelectorAll('#bar button').forEach(b => { b.disabled = true; }); await W.roll(e.d); toast(`<b>${esc(G.players[e.p].name)}</b>: випало ${sum(e.d)}`); await wait(720); W.hideDice(); await wait(200); }
   else if (e.t === 'gain') {
     if (e.hit.length) W.glow(e.hit.filter(h => !h.blocked).map(h => h.tile)); e.hit.filter(h => h.rich).forEach(h => W.setRich(h.tile, false)); let k = 0;
     e.list.forEach(o => { const t = T.tiles[o.tile], s = W.project(t.x, 1.4, t.z); for (let i = 0; i < o.n; i++) flyRes(o.r, s, slot(o.p, o.r), 90 * k++); });
-    const by = {}; e.list.forEach(o => { (by[o.p] ||= [0, 0, 0, 0, 0])[o.r] += o.n; }); Object.entries(by).forEach(([p, r]) => log(+p, 'отримує ' + list(r)));
     if (e.hit.some(h => h.blocked)) toast('Цю землю тримає печеніг: врожаю немає'); else if (e.hit.length && !e.list.length) toast('На цих землях ще ніхто не живе'); if (k) { await wait(900 + 90 * k); } draw();
-  } else if (e.t === 'seven') { say(G.cur, 'накликає набіг', 'Випало 7: <b>печеніг</b> рушає в набіг'); Sound.play('horn'); await wait(700); }
-  else if (e.t === 'raid') { say(e.p, 'проганяє печеніга на іншу землю'); await W.raid(e.to); if (G.tiles[e.from].num) { W.setRich(e.from, true); toast('Звільнена земля родить щедріше: наступний врожай там більший на 1'); await wait(500); } }
-  else if (e.t === 'steal') { const v = viewer(), vis = v === e.to || v === e.from; flyRes(e.r, cen($('pl' + e.from)), slot(e.to, e.r)); say(e.to, `забирає ресурс у гравця ${G.players[e.from].name}`, `<b>${esc(G.players[e.to].name)}</b> забирає ${vis ? RES[e.r] : 'ресурс'} у гравця <b>${esc(G.players[e.from].name)}</b>`); await wait(900); draw(); }
-  else if (e.t === 'discard') say(e.p, `втрачає ${e.n} ${plural(e.n, 'ресурс', 'ресурси', 'ресурсів')} через набіг`);
-  else if (e.t === 'buy') { draw(); say(e.p, 'купує картку'); if (e.p === viewer()) toast(`Ваша картка: <b>${CARDS[e.k].name}</b>`, 5000); await wait(500); }
-  else if (e.t === 'play') { say(e.p, `грає картку «${CARDS[e.k].name}»`); draw(); await wait(900); }
+  } else if (e.t === 'seven') { toast('Випало 7: <b>печеніг</b> рушає в набіг'); Sound.play('horn'); await wait(700); }
+  else if (e.t === 'raid') { tell(e); await W.raid(e.to); if (G.tiles[e.from].num) { W.setRich(e.from, true); toast('Звільнена земля родить щедріше: наступний врожай там більший на 1'); await wait(500); } }
+  else if (e.t === 'steal') { const v = viewer(), vis = e.r !== undefined && (v === e.to || v === e.from); if (e.r !== undefined) flyRes(e.r, cen($('pl' + e.from)), slot(e.to, e.r)); say(e.to, '', `<b>${esc(G.players[e.to].name)}</b> забирає ${vis ? RES[e.r] : 'ресурс'} у гравця <b>${esc(G.players[e.from].name)}</b>`); await wait(900); draw(); }
+  else if (e.t === 'discard') { tell(e); draw(); }
+  else if (e.t === 'buy') { draw(); tell(e); if (e.p === viewer() && e.k) toast(`Ваша картка: <b>${CARDS[e.k].name}</b>`, 5000); await wait(500); }
+  else if (e.t === 'play') { tell(e); draw(); await wait(900); }
   else if (e.t === 'take') { let k = 0; e.res.forEach((n, i) => { while (n--) flyRes(i, { x: innerWidth / 2, y: innerHeight / 2 }, slot(e.p, i), 120 * k++); }); await wait(900); draw(); }
-  else if (e.t === 'bank') { flyRes(e.get, { x: innerWidth / 2, y: innerHeight * 0.6 }, slot(e.p, e.get)); say(e.p, `міняє в коморі ${e.r} ${Rules.RES_GEN[e.give]} на ${RES[e.get]}`); draw(); await wait(700); }
-  else if (e.t === 'trade') { say(e.p, `віддає ${list(e.give)} і отримує ${list(e.get)} від гравця ${G.players[e.with].name}`); e.get.forEach((n, i) => { while (n--) flyRes(i, cen($('pl' + e.with)), slot(e.p, i)); }); e.give.forEach((n, i) => { while (n--) flyRes(i, cen($('pl' + e.p)), $('pl' + e.with), 150); }); await wait(900); draw(); }
-  else if (e.t === 'award') { if (e.p >= 0) say(e.p, e.k === 'long' ? 'має найдовший шлях: +2 слави' : 'здобуває звання «Захисник краю»: +2 слави'); draw(); await wait(1100); }
+  else if (e.t === 'bank') { flyRes(e.get, { x: innerWidth / 2, y: innerHeight * 0.6 }, slot(e.p, e.get)); tell(e); draw(); await wait(700); }
+  else if (e.t === 'trade') { tell(e); e.get.forEach((n, i) => { while (n--) flyRes(i, cen($('pl' + e.with)), slot(e.p, i)); }); e.give.forEach((n, i) => { while (n--) flyRes(i, cen($('pl' + e.p)), $('pl' + e.with), 150); }); await wait(900); draw(); }
+  else if (e.t === 'award') { tell(e); draw(); await wait(1100); }
   else if (e.t === 'win') { Sound.play('win'); draw(); }
 }
 
 /* ── whose turn it is ── */
 async function next() {
-  const me = epoch; stopChoose(); draw(); if (G.phase === 'over') return finale(); const a = Rules.actor(G), P = G.players[a];
+  const me = epoch; stopChoose(); draw(); if (G.phase === 'over') return finale(); if (net) return netNext(); const a = Rules.actor(G), P = G.players[a];
   if (P.bot) { stopChoose(); await wait(G.phase === 'roll' ? 650 : 380); if (epoch === me && !busy && G && G.players[Rules.actor(G)].bot) dispatch(Rules.bot(G)); return; }
   if (seen !== a) {
     open = false; seen = a; stopChoose();
     if (privacy && humans().length > 1 && G.turn > 0) { draw(); await curtain(a, G.phase === 'discard'); if (epoch !== me) return; } else { toast(`Хід: <b>${esc(P.name)}</b>`); } Sound.play('turn');
   }
-  open = true; draw();
+  open = true; draw(); act();
+}
+/* over the network everyone sees the table all the time and waits for their own turn */
+function netNext() {
+  const a = Rules.actor(G), me = net.me; open = true;
+  if (G.phase === 'discard') { if (G.need[me] > 0) { if (kind !== 'discard' || !$('dlg').open) discard(me); } else hint('Чекаємо, поки інші віддадуть ресурси'); return; }
+  if (seen !== a || (seen === a && a === me && net.told !== G.turn)) { seen = a; net.told = G.turn; toast(a === me ? '<b>Ваш хід</b>' : `Хід: <b>${esc(G.players[a].name)}</b>`); if (a === me) { Sound.play('turn'); navigator.vibrate?.(60); } }
+  if (a === me) act();
+}
+/* offers the active player what the phase calls for */
+function act() {
+  const a = Rules.actor(G);
   if (G.phase === 'setupH') choose('hutir'); else if (G.phase === 'setupR') choose('road'); else if (G.phase === 'raid') choose('raid'); else if (G.phase === 'steal') victim(); else if (G.phase === 'discard') discard(a); else if (G.free > 0) choose('road');
 }
 function curtain(p, storm) {
@@ -154,23 +268,39 @@ function curtain(p, storm) {
 }
 
 /* ── dialogs ── */
-function dialog(html, lock) { const d = $('dlg'); d.innerHTML = html; d.oncancel = e => { if (lock) e.preventDefault(); }; d.onclick = e => { if (e.target.closest('[data-x]')) d.close(); }; if (!d.open) d.showModal(); d.scrollTop = 0; return d; }
+function dialog(html, lock, k = '') { const d = $('dlg'); kind = k; if (k !== 'trade') reTrade = null; d.innerHTML = html; d.oncancel = e => { if (lock) e.preventDefault(); }; d.onclick = e => { if (e.target.closest('[data-x]')) d.close(); }; if (!d.open) d.showModal(); d.scrollTop = 0; return d; }
 const steppers = (id, v, max, label) => `<div class="row5" data-s="${id}">${v.map((n, i) => `<div class="stp">${iconSVG(i)}<b>${n}</b>${label ? label(i) : RES[i]}<div><button data-i="${i}" data-d="-1" ${n ? '' : 'disabled'} aria-label="Менше: ${RES[i]}">−</button><button data-i="${i}" data-d="1" ${n < max(i) ? '' : 'disabled'} aria-label="Більше: ${RES[i]}">+</button></div></div>`).join('')}</div>`;
 const onStep = (d, id, v, redraw) => { d.querySelector(`[data-s=${id}]`).onclick = e => { const b = e.target.closest('[data-d]'); if (b) { v[b.dataset.i] += +b.dataset.d; redraw(); d.querySelector(`[data-s=${id}] [data-i="${b.dataset.i}"][data-d="${b.dataset.d}"]:not(:disabled)`)?.focus(); } }; };
 function discard(p) {
-  const v = [0, 0, 0, 0, 0], need = G.need[p], P = G.players[p], re = () => { const left = need - sum(v), d = dialog(`<h2>${esc(P.name)}, печеніг грабує комору</h2><p>У вас понад 7 ресурсів, тож половину доведеться віддати. ${left ? `Оберіть ще ${left}.` : 'Готово.'}</p><h3>Що віддаєте</h3>${steppers('a', v, i => (left ? P.res[i] : v[i]), i => 'з ' + P.res[i])}<div class="acts"><button class="go" id="ok" ${left ? 'disabled' : ''}>Віддати</button></div>`, true); onStep(d, 'a', v, re); $('ok').onclick = () => { d.close(); dispatch({ t: 'discard', p, res: v }); }; }; re();
+  const v = [0, 0, 0, 0, 0], need = G.need[p], P = G.players[p], re = () => { const left = need - sum(v), d = dialog(`<h2>${esc(P.name)}, печеніг грабує комору</h2><p>У вас понад 7 ресурсів, тож половину доведеться віддати. ${left ? `Оберіть ще ${left}.` : 'Готово.'}</p><h3>Що віддаєте</h3>${steppers('a', v, i => (left ? P.res[i] : v[i]), i => 'з ' + P.res[i])}<div class="acts"><button class="go" id="ok" ${left ? 'disabled' : ''}>Віддати</button></div>`, true, 'discard'); onStep(d, 'a', v, re); $('ok').onclick = () => { d.close(); dispatch({ t: 'discard', p, res: v }); }; }; re();
 }
 function victim() { const d = dialog(`<h2>У кого забрати ресурс?</h2>${G.victims.map(q => `<div class="deal"><i style="background:${col(q).css}"></i><div>${esc(G.players[q].name)}<small>ресурсів: ${sum(G.players[q].res)}</small></div><button data-q="${q}">Забрати</button></div>`).join('')}`, true); d.querySelectorAll('[data-q]').forEach(b => { b.onclick = () => { d.close(); dispatch({ t: 'steal', p: +b.dataset.q }); }; }); }
 function trade() {
-  stopChoose(); draw(); const p = G.cur, P = G.players[p], give = [0, 0, 0, 0, 0], get = [0, 0, 0, 0, 0], r = Rules.rates(G, p);
+  stopChoose(); draw(); const p = G.cur, P = G.players[p], give = [0, 0, 0, 0, 0], get = [0, 0, 0, 0, 0], r = Rules.rates(G, p), same = o => o && o.from === p && String(o.give) === String(give) && String(o.get) === String(get);
   const re = () => {
-    const gi = give.map((n, i) => i).filter(i => give[i]), ti = get.map((n, i) => i).filter(i => get[i]), bank = gi.length === 1 && ti.length === 1 && sum(get) === 1 && give[gi[0]] === r[gi[0]], full = sum(give) && sum(get);
+    const gi = give.map((n, i) => i).filter(i => give[i]), ti = get.map((n, i) => i).filter(i => get[i]), bank = gi.length === 1 && ti.length === 1 && sum(get) === 1 && give[gi[0]] === r[gi[0]], full = sum(give) && sum(get), offer = net && same(net.offer) ? net.offer : null;
+    const row = (q, i) => { // one table: agree aloud and press; over the network: the other player answers on their device
+      if (i === p) return ''; let yes, note;
+      if (net) { const a = offer?.answers[i]; yes = a === true; note = !full ? 'чекає на пропозицію' : !offer ? 'запропонуйте угоду всім' : a === undefined ? 'думає над пропозицією' : a ? 'згоден на угоду' : 'відмовляється'; }
+      else { const has = full && get.every((n, k) => q.res[k] >= n); yes = q.bot ? has && Rules.wouldAccept(G, i, give, get) : has; note = !full ? 'чекає на пропозицію' : !has ? 'не має таких ресурсів' : q.bot ? (yes ? 'згоден на угоду' : 'відмовляється') : 'натисніть, якщо гравець погодився вголос'; }
+      return `<div class="deal"><i style="background:${col(i).css}"></i><div>${esc(q.name)}<small>${note}</small></div><button data-w="${i}" ${yes ? '' : 'disabled'}>Укласти угоду</button></div>`;
+    };
     const d = dialog(`<h2>Обмін</h2><h3>Віддаєте</h3>${steppers('g', give, i => (get[i] ? 0 : P.res[i]), i => 'з ' + P.res[i])}<h3>Отримуєте</h3>${steppers('t', get, i => (give[i] ? 0 : 9))}
       <h3>З ким</h3><div class="deal"><i style="background:var(--ink)"></i><div>Комора<small>Один ресурс за: ${r.map((n, i) => `${n} ${Rules.RES_GEN[i]}`).join(', ')}</small></div><button data-w="bank" ${bank ? '' : 'disabled'}>Обміняти</button></div>
-      ${G.players.map((q, i) => { if (i === p) return ''; const has = full && get.every((n, k) => q.res[k] >= n), yes = q.bot ? has && Rules.wouldAccept(G, i, give, get) : has; return `<div class="deal"><i style="background:${col(i).css}"></i><div>${esc(q.name)}<small>${!full ? 'чекає на пропозицію' : !has ? 'не має таких ресурсів' : q.bot ? (yes ? 'згоден на угоду' : 'відмовляється') : 'натисніть, якщо гравець погодився вголос'}</small></div><button data-w="${i}" ${yes ? '' : 'disabled'}>Укласти угоду</button></div>`; }).join('')}
-      <div class="acts"><button data-x>Закрити</button></div>`);
-    onStep(d, 'g', give, re); onStep(d, 't', get, re); d.querySelectorAll('[data-w]').forEach(b => { b.onclick = () => { d.close(); dispatch(b.dataset.w === 'bank' ? { t: 'bank', give: gi[0], get: ti[0] } : { t: 'trade', with: +b.dataset.w, give, get }); }; });
+      ${net ? `<div class="deal"><i></i><div>Усі гравці<small>відповідь з’явиться нижче</small></div><button id="propose" class="go" ${full && !offer ? '' : 'disabled'}>Запропонувати</button></div>` : ''}${G.players.map(row).join('')}
+      <div class="acts"><button data-x>Закрити</button></div>`, false, 'trade');
+    reTrade = net ? re : null; onStep(d, 'g', give, re); onStep(d, 't', get, re); if (net) $('propose').onclick = () => ask('offer', { give, get });
+    d.querySelectorAll('[data-w]').forEach(b => { b.onclick = () => { d.close(); dispatch(b.dataset.w === 'bank' ? { t: 'bank', give: gi[0], get: ti[0] } : { t: 'trade', with: +b.dataset.w, give, get }); }; });
   }; re();
+}
+/* an offer made over the network: the proposer sees the answers, the others are asked */
+function offered(o) {
+  if (!net || !G) return; net.offer = o; const d = $('dlg');
+  if (!o) { if (kind === 'offer' && d.open) d.close(); if (reTrade && d.open) reTrade(); return; }
+  if (o.from === net.me) { if (reTrade && d.open) reTrade(); return; }
+  if (net.me in o.answers) return; const P = G.players[net.me], can = o.get.every((n, i) => P.res[i] >= n);
+  const q = dialog(`<h2>${esc(G.players[o.from].name)} пропонує обмін</h2><h3>Ви отримаєте</h3><p>${list(o.give)}</p><h3>Ви віддасте</h3><p>${list(o.get)}</p>${can ? '' : '<p style="color:var(--mute)">Вам бракує ресурсів для цієї угоди.</p>'}<div class="acts"><button data-a="1" class="go" ${can ? '' : 'disabled'}>Погодитися</button><button data-a="">Відмовити</button></div>`, true, 'offer');
+  q.querySelectorAll('[data-a]').forEach(b => { b.onclick = () => { q.close(); ask('answer', { yes: !!b.dataset.a }); }; });
 }
 function cards() {
   const me = viewer(), P = G.players[me], take = [0, 0, 0, 0, 0], re = () => {
@@ -198,26 +328,29 @@ $('tCam').onclick = () => { W.homeSave = null; W.fit(false); };
 const snd = () => { $('tSnd').setAttribute('aria-pressed', Sound.on); $('tSnd').querySelector('.w').style.opacity = Sound.on ? 1 : 0; };
 $('tSnd').onclick = () => { Sound.on = !Sound.on; Sound.wake(); snd(); prefs(); };
 $('tMenu').onclick = () => {
-  const d = dialog(`<h2>Меню</h2><label class="check"><input type="checkbox" id="oFol" ${W.follow ? 'checked' : ''}> Камера під'їжджає до будівництва</label><label class="check"><input type="checkbox" id="oFast" ${W.speed > 1 ? 'checked' : ''}> Прискорити анімації вдвічі</label><label class="check"><input type="checkbox" id="oPriv" ${privacy ? 'checked' : ''}> Ховати ресурси між ходами</label><div class="acts"><button id="oRul">Правила</button><button id="oEnd">Вийти в головне меню</button><button class="go" data-x>До гри</button></div><p style="color:var(--mute);margin-top:12px">Партія зберігається в цьому браузері сама.</p>`);
-  $('oFol').onchange = e => { W.follow = e.target.checked; }; $('oFast').onchange = e => { W.speed = e.target.checked ? 2 : 1; }; $('oPriv').onchange = e => { privacy = e.target.checked; prefs(); draw(); }; $('oRul').onclick = rules; $('oEnd').onclick = toMenu;
+  const boss = net && net.host === net.me, lost = net ? G.players.map((p, i) => i).filter(i => net.crowd[i] && !net.crowd[i].online && !net.crowd[i].auto) : [];
+  dialog(`<h2>Меню</h2>${lost.map(i => `<div class="deal"><i style="background:${col(i).css}"></i><div>${esc(G.players[i].name)}<small>немає зв’язку</small></div>${boss ? `<button data-auto="${i}">Хай грає комп’ютер</button>` : ''}</div>`).join('')}<label class="check"><input type="checkbox" id="oFol" ${W.follow ? 'checked' : ''}> Камера під'їжджає до будівництва</label><label class="check"><input type="checkbox" id="oFast" ${W.base > 1 ? 'checked' : ''}> Прискорити анімації вдвічі</label>${net ? '' : `<label class="check"><input type="checkbox" id="oPriv" ${privacy ? 'checked' : ''}> Ховати ресурси між ходами</label>`}<div class="acts"><button id="oRul">Правила</button><button id="oEnd">Вийти в головне меню</button><button class="go" data-x>До гри</button></div><p style="color:var(--mute);margin-top:12px">${net ? `Кімната ${esc(net.code)}. Після виходу можна повернутися з цього ж пристрою.` : 'Партія зберігається в цьому браузері сама.'} Версія ${VERSION}.</p>`);
+  $('oFol').onchange = e => { W.follow = e.target.checked; }; $('oFast').onchange = e => { W.speed = W.base = e.target.checked ? 2 : 1; }; if ($('oPriv')) $('oPriv').onchange = e => { privacy = e.target.checked; prefs(); draw(); }; $('oRul').onclick = rules; $('oEnd').onclick = () => { $('dlg').close(); toMenu(); };
+  $('dlg').querySelectorAll('[data-auto]').forEach(b => { b.onclick = () => { $('dlg').close(); ask('auto', { player: +b.dataset.auto }); }; });
 };
 function finale() {
   stopChoose(); save(); W.fit(false); const rank = G.players.map((p, i) => i).sort((a, b) => Rules.score(G, b) - Rules.score(G, a));
-  dialog(`<h2>${esc(G.players[G.winner].name)} перемагає</h2><p>Партія тривала ${Math.ceil(G.turn / G.players.length)} ${plural(Math.ceil(G.turn / G.players.length), 'коло', 'кола', 'кіл')}.</p><div class="rank">${rank.map(i => { const h = Rules.count(G, i, false), t = Rules.count(G, i, true), b = G.players[i].cards.filter(c => c.k === 'bard').length; return `<i style="background:${col(i).css}"></i><div>${esc(G.players[i].name)}<small>хутори ${h}, містечка ${t}${G.long === i ? ', найдовший шлях' : ''}${G.guard === i ? ', Захисник краю' : ''}${b ? ', пісні кобзаря ' + b : ''}</small></div><b>${Rules.score(G, i)}</b>`; }).join('')}</div><div class="acts"><button class="go" id="again">Нова партія</button><button data-x>Роздивитися землю</button></div>`);
-  $('again').onclick = toMenu;
+  dialog(`<h2>${esc(G.players[G.winner].name)} перемагає</h2><p>Партія тривала ${Math.ceil(G.turn / G.players.length)} ${plural(Math.ceil(G.turn / G.players.length), 'коло', 'кола', 'кіл')}.</p><div class="rank">${rank.map(i => { const h = Rules.count(G, i, false), t = Rules.count(G, i, true), b = G.players[i].cards.filter(c => c.k === 'bard').length; return `<i style="background:${col(i).css}"></i><div>${esc(G.players[i].name)}<small>хутори ${h}, містечка ${t}${G.long === i ? ', найдовший шлях' : ''}${G.guard === i ? ', Захисник краю' : ''}${b ? ', пісні кобзаря ' + b : ''}</small></div><b>${Rules.score(G, i)}</b>`; }).join('')}</div><div class="acts">${net && net.host !== net.me ? '' : `<button class="go" id="again">${net ? 'Ще партія в цій кімнаті' : 'Нова партія'}</button>`}<button data-x>Роздивитися землю</button></div>`);
+  if ($('again')) $('again').onclick = () => { $('dlg').close(); net ? ask('again') : toMenu(); };
 }
 
 /* ── start-up ── */
 const size = () => { const b = $('bar'); W.pad = G ? [$('topbar').offsetHeight + 14, (b.offsetHeight || 40) + 16] : [0, 0]; W.resize(innerWidth, innerHeight); };
 async function boot(hot) {
-  menu(); snd(); try { await Promise.race([Promise.all([document.fonts.load('700 100px Podkova', '0123456789'), document.fonts.load('600 16px "Golos Text"', 'Слобода')]), new Promise(r => setTimeout(r, 2500))]); } catch {}
+  if (asked && Link.here) cfg.mode = 'net'; menu(); snd(); try { await Promise.race([Promise.all([document.fonts.load('700 100px Podkova', '0123456789'), document.fonts.load('600 16px "Golos Text"', 'Слобода')]), new Promise(r => setTimeout(r, 2500))]); } catch {}
   await new Promise(r => setTimeout(r, 30));
   try { W = new World($('view')); } catch (e) { console.error(e); $('wait').textContent = 'Цей браузер не показує 3D-графіку (WebGL). Спробуйте інший браузер або ввімкніть апаратне прискорення.'; return; }
-  addEventListener('resize', size); check(); $('resume').hidden = !saved();
+  W.base = W.speed; addEventListener('resize', size); check(); netPoll();
   if (hot?.G && MAPS[hot.G.map]) begin(Rules.upgrade(hot.G)); else demo();
+  if (Link.here && Link.load() && (cfg.mode === 'net' || asked)) enter(Link.load()); // a reload brings the player back to the room
   let last = performance.now(), slow = 0, n = 0; const loop = now => { if (!W.pause) { const dt = (now - last) / 1000; if (dt < 0.5) { slow += dt; if (++n === 50) { if (slow / n > 0.03 && W.dpr > 0.8) { W.dpr = Math.max(0.75, W.dpr * 0.8); W.r.setPixelRatio(W.dpr); W.pm.uniforms.h.value = W.r.domElement.height / (2 * Math.tan(W.cam.fov * Math.PI / 360)); } slow = n = 0; } } W.frame(dt); } last = now; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
   window.sloboda = { get W() { return W; }, get G() { return G; }, dispatch, begin };
 }
-const hot = window.claude?.hot; hot?.snapshot?.(() => (G ? { G } : {}));
+const hot = window.claude?.hot; hot?.snapshot?.(() => (G && !net ? { G } : {}));
 if (hot?.ready) hot.ready(boot); else boot(hot?.data ?? {});
 }

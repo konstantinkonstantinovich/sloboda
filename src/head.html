@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Слобода</title>
-<meta name="claude:search" content="Слобода is an original Ukrainian-language 3D strategy board game for 2 to 4 players taking turns on one screen, with optional computer opponents. Players roll dice, gather timber, clay, grain, honey and salt from a realistic hex landscape, then build roads, homesteads and towns with animated construction, palisades and stone walls, trade, play folklore cards and drive off a mounted steppe raider. A hex-based settlement-building and trading game.">
+<meta name="claude:search" content="Слобода is an original Ukrainian-language 3D strategy board game for 2 to 4 players taking turns on one screen, with optional computer opponents. Three modes: against the computer, on one screen, or on several devices over a local network. Players roll dice, gather timber, clay, grain, honey and salt from a realistic hex landscape, then build roads, homesteads and towns with animated construction, palisades and stone walls, trade, play folklore cards and drive off a mounted steppe raider.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Podkova:wght@600;700&display=swap">
@@ -38,13 +38,24 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 .seat input{height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;width:100%;background:#fff}
 .seat select{height:44px;border:1px solid var(--line);border-radius:10px;padding:0 8px;background:#fff}
 .seat.off input{opacity:.4}
-.maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.maps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+@media(max-width:480px){.maps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .maps button{height:auto;padding:10px 6px;display:grid;justify-items:center;gap:4px;font-size:14px;line-height:1.2;border:2px solid transparent;align-content:start}
 .maps small{font-weight:400;color:var(--mute);font-size:13px}
 .maps svg{width:74px;height:62px}
 .maps [aria-pressed=true]{border-color:var(--ink);background:#fff}
 .seg{display:flex;gap:6px}.seg button{flex:1;padding:4px}.seg small{font-weight:400;font-size:14px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
 .check{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px}.check input{width:20px;height:20px;accent-color:var(--ink);flex:none}
+#paneSolo h2,#paneHot h2,#paneNet h2,#paneLand h2{margin-top:20px}
+.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.modes button{height:auto;padding:12px 6px;display:grid;justify-items:center;align-content:start;gap:5px;font-size:15px;line-height:1.2;border:2px solid transparent}
+.modes svg{width:30px;height:30px}.modes small{font-weight:400;color:var(--mute);font-size:13px}
+.modes [aria-pressed=true]{border-color:var(--ink);background:#fff}
+.field{display:grid;gap:5px;font-size:14px;color:var(--mute);margin-top:10px}.field input{height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px;color:var(--ink);background:#fff}
+.room{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;align-items:center;margin-bottom:8px;min-height:44px}.room i{height:44px;border-radius:6px}.room small{display:block;color:var(--mute);font-size:14px}.room.free i{opacity:.3}
+.invite{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--soft);border-radius:12px;padding:12px 14px;margin-bottom:14px}.invite b{display:block;font-size:18px;overflow-wrap:anywhere;user-select:all}.invite svg{width:108px;height:108px;display:block;background:#fff;border-radius:8px}
+#paneNet ol{margin:8px 0;padding-left:22px}#paneNet li{margin-bottom:5px}#paneNet code,dialog code{background:var(--soft);border-radius:5px;padding:1px 6px;font-size:15px}#paneNet .note{color:var(--mute);font-size:15px}
+#ver{color:#fff;opacity:.85;font-size:14px;margin-top:12px}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.acts button{flex:1 1 150px}
 #wait{color:#fff;margin-top:14px;min-height:24px}
 @media(max-width:760px){#title{background:linear-gradient(180deg,rgba(9,30,38,.62),rgba(9,30,38,.18) 46%,rgba(9,30,38,.5))}#title .col{max-width:none}}
@@ -54,18 +65,28 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 <section id="title">
   <div class="col">
     <h1>Слобода</h1>
-    <p class="lead">Вільна земля без господаря. Прокладайте шляхи, ставте хутори, торгуйте на ярмарках і відбивайтеся від печеніга. Грають від двох до чотирьох, по черзі на одному екрані.</p>
+    <p class="lead">Вільна земля без господаря. Прокладайте шляхи, ставте хутори, торгуйте на ярмарках і відбивайтеся від печеніга. Грають від двох до чотирьох: за одним екраном, по мережі або проти комп’ютера.</p>
     <form class="card" id="setup">
-      <h2>Хто грає</h2>
-      <div id="seats"></div>
-      <h2>Земля</h2>
-      <div class="maps" id="maps"></div>
-      <h2>Скільки слави до перемоги</h2>
-      <div class="seg" id="goal"></div>
-      <label class="check"><input type="checkbox" id="priv" checked> Ховати ресурси, коли екран переходить до іншого гравця</label>
+      <h2>Режим гри</h2>
+      <div class="modes" id="modes"></div>
+      <div id="paneSolo" hidden>
+        <h2>Ви та суперники</h2>
+        <label class="field">Ваше ім’я<input id="soloName" maxlength="14" autocomplete="off"></label>
+        <div class="seg" id="foes" style="margin-top:10px"></div>
+      </div>
+      <div id="paneHot" hidden><h2>Хто грає</h2><div id="seats"></div></div>
+      <div id="paneNet" hidden></div>
+      <div id="paneLand">
+        <h2>Земля</h2>
+        <div class="maps" id="maps"></div>
+        <h2>Скільки слави до перемоги</h2>
+        <div class="seg" id="goal"></div>
+      </div>
+      <label class="check" id="privRow"><input type="checkbox" id="priv" checked> Ховати ресурси, коли екран переходить до іншого гравця</label>
       <div class="acts"><button class="go" id="start" type="submit" disabled>Почати партію</button><button type="button" id="resume" hidden>Продовжити збережену</button><button type="button" id="howto">Правила</button></div>
     </form>
     <p id="wait" role="status">Завантажуємо землю…</p>
+    <p id="ver"></p>
   </div>
 </section>
 
@@ -80,7 +101,7 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 .pl .st{display:flex;flex-wrap:wrap;gap:0 9px;padding:0 8px 6px;font-size:13px;color:var(--mute)}
 .pl .st span{display:flex;align-items:center;gap:3px}.pl .st svg{width:14px;height:14px}
 .pl .st b{color:var(--ink);font-weight:600}.pl .st .has{color:#fff;background:var(--ink);border-radius:5px;padding:0 5px}.pl .st .has b{color:#fff}
-.pl.on{box-shadow:0 0 0 3px var(--c)}
+.pl.off{opacity:.55}.pl.on{box-shadow:0 0 0 3px var(--c)}
 #tools{display:flex;gap:6px}#tools button{width:44px;padding:0;display:grid;place-items:center;background:#fff}#tools svg{width:22px;height:22px}
 #mid{display:grid;justify-items:center;grid-template-rows:auto 1fr}
 #toast{background:rgba(16,30,38,.88);color:#fff;border-radius:10px;padding:8px 14px;max-width:min(560px,100%);text-align:center;transition:opacity .25s}
