@@ -116,7 +116,8 @@ async function pump() {
   while (net === mine && net.queue.length && epoch === me) {
     if (net.queue.length > 8) { const all = net.queue.splice(0), last = all[all.length - 1], log = G.log; G = last.G; all.forEach(m => m.ev.forEach(x => log.push(...lines(x)))); net.seq = last.seq; G.log = log.slice(-120); net.pumping = false; return begin(G); }
     const m = net.queue.shift(), log = G.log; G = Object.assign(m.G, { log }); net.seq = m.seq; busy = true; if (m.ev.some(x => x.t === 'dice' || x.t === 'build')) hint('');
-    W.speed = W.base * (net.queue.length > 2 ? 3 : 1); for (const x of m.ev) { await show(x); if (epoch !== me) { mine.pumping = false; return; } record(x); } W.speed = W.base;
+    const rush = net.queue.length > 2; for (const x of m.ev) { W.speed = W.base * (rush && x.t !== 'build' ? 3 : 1); await show(x); // construction is never hurried
+      if (epoch !== me) { mine.pumping = false; return; } record(x); } W.speed = W.base;
     if (!net?.queue.length) { busy = false; next(); } if (reTrade && $('dlg').open) reTrade();
   }
   mine.pumping = false;
@@ -238,7 +239,7 @@ async function show(e) {
   const T = Rules.topo(G.map);
   if (e.t === 'build') {
     const V = e.k === 'road' ? T.edges[e.at] : T.verts[e.at]; draw(); tell(e);
-    W.watch(V.x, V.z); if (W.follow) await wait(420); await W.build(e.k, G.players[e.p].color, e.at); draw();
+    W.watch(V.x, V.z, e.k); await W.build(e.k, G.players[e.p].color, e.at, true, false, W.follow ? 0.42 : 0); draw();
     if (!(e.k === 'hutir' && G.phase === 'setupR')) { await wait(260); W.unwatch(); }
   } else if (e.t === 'dice') { hint(''); document.querySelectorAll('#bar button').forEach(b => { b.disabled = true; }); await W.roll(e.d); toast(`<b>${esc(G.players[e.p].name)}</b>: випало ${sum(e.d)}`); await wait(720); W.hideDice(); await wait(200); }
   else if (e.t === 'gain') {

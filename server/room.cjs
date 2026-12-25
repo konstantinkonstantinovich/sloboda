@@ -11,7 +11,7 @@ class Fail extends Error { constructor(text, status) { super(text); this.status 
 
 /* roughly how long clients spend showing an event, ms: computer players wait for it */
 const SHOW = { dice: 2700, gain: 1700, seven: 800, raid: 4200, steal: 1000, buy: 600, play: 1000, take: 1000, bank: 800, trade: 1000, award: 1200, late: 900 };
-const SHOW_BUILD = { road: 3800, hutir: 5600, town: 6200 };
+const SHOW_BUILD = { road: 3300, hutir: 6000, town: 6600 };
 const showTime = ev => ev.reduce((s, e) => s + (e.t === 'build' ? SHOW_BUILD[e.k] : SHOW[e.t] || 0), 450);
 
 const GRACE = 4000;     // a page reload is not reported as a lost connection

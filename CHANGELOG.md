@@ -2,6 +2,19 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0-beta.4] - 2026-12-25
+
+### Changed
+
+- Construction is animated anew. A homestead rises brick by brick, gets its whitewash, rafters and a thatched roof laid tier by tier, then a palisade stake by stake. A town is built course by course around the whole wall, with blocks, scaffolding and shingled roofs. A homestead that becomes a town is first taken down from the top.
+- The camera comes closer to a construction site.
+- Construction is never hurried or skipped in a network game when several moves arrive at once.
+- A construction site is drawn in one pass instead of hundreds, which halves the drawing work on phones.
+
+### Fixed
+
+- Parts of buildings kept turning while they fell, so roofs flew upside down and the finished house appeared out of nowhere.
+
 ## [1.3.0-beta.3] - 2026-12-25
 
 ### Added

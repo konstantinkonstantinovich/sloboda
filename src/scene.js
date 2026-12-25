@@ -70,14 +70,26 @@ function hip(w, d, w2, d2, h) { // truncated pyramid: one tier of a thatched roo
 const _c = new THREE.Color();
 const mix = (a, b, t) => new THREE.Color(a).lerp(_c.set(b), t).getHex();
 
-function buildingMaterial() {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+/* Construction is animated in the vertex shader: the whole site is one mesh, and every vertex knows when and how its part gets
+   into place. ba: start, duration, motion, end of a temporary part; bp: the point a part grows from; bx: a lift or a direction.
+   Motions: 0 a part is lowered into place, 1 it swells, 2 it is drawn out along bx. Parts never turn on the way. */
+const PLACE_IN = 'attribute vec4 ba;attribute vec3 bp,bx;uniform float uB,uCut;', PLACE = `if(ba.y>0.){float k=clamp((uB-ba.x)/ba.y,0.,1.),q=ba.w>0.?clamp((uB-ba.w)/.3,0.,1.):0.;
+  if(k<=0.||q>=1.)transformed=bp;else{
+    if(ba.z<.5){float e=(1.-k)*(1.-k);transformed=bp+(transformed-bp)*min(1.,.5+k*1.7)+bx*e;}
+    else if(ba.z<1.5){float f=k-1.;transformed=bp+(transformed-bp)*(1.+f*f*(2.4*f+1.4));}
+    else transformed-=bx*max(0.,dot(transformed-bp,bx)/dot(bx,bx)-k*(2.-k));
+    transformed=mix(transformed,bp,q);}}
+  transformed.y=min(transformed.y,uCut);`;
+const DEPTH = u => { const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }); m.defines = { BUILD: 1 }; m.onBeforeCompile = s => { Object.assign(s.uniforms, u); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + PLACE_IN).replace('#include <begin_vertex>', '#include <begin_vertex>\n' + PLACE); }; return m; };
+function buildingMaterial(u) { // u: { uB: time of the construction, uCut: height above which everything is taken down }
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }); if (u) m.defines.BUILD = 1;
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, { uN: U.n, uT: U.t });
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float kind;varying float vK;varying vec2 vG;varying vec3 vW;uniform float uT;`)
+    Object.assign(s.uniforms, { uN: U.n, uT: U.t }, u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nattribute float kind;varying float vK;varying vec2 vG;varying vec3 vW;uniform float uT;\n#ifdef BUILD\n${PLACE_IN}vec3 raw;\n#endif`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvK=kind;vG=uv;
-        if(kind>5.5&&kind<6.5){float a=max(uv.x,0.);transformed.z+=sin(uT*5.5+uv.x*9.+modelMatrix[3].x)*a*.22;transformed.y+=sin(uT*4.1+uv.x*6.)*a*.06;}`)
-      .replace('#include <project_vertex>', `#include <project_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz;`);
+        if(kind>5.5&&kind<6.5){float a=max(uv.x,0.);transformed.z+=sin(uT*5.5+uv.x*9.+modelMatrix[3].x)*a*.22;transformed.y+=sin(uT*4.1+uv.x*6.)*a*.06;}
+#ifdef BUILD\nraw=transformed;${PLACE}if(ba.y<=0.||ba.z>1.5)raw=transformed;\n#endif`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n#ifdef BUILD\nvW=(modelMatrix*vec4(raw,1.)).xyz;\n#else\nvW=(modelMatrix*vec4(transformed,1.)).xyz;\n#endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vK;varying vec2 vG;varying vec3 vW;uniform sampler2D uN;uniform float uT;float rgh;float met;${CLOUD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         rgh=.86;met=0.;float k=floor(vK+.5);vec3 c=diffuseColor.rgb;
@@ -105,6 +117,29 @@ const bareGeo = (g, kind, color) => { // adds the color and kind attributes
 function mergeMeshes(list) {
   const names = { position: 3, normal: 3, uv: 2, color: 3, kind: 1 }, out = new THREE.BufferGeometry(), gs = list.map(m => { m.updateMatrix(); return m.geometry.clone().applyMatrix4(m.matrix); });
   for (const k in names) { const a = new Float32Array(gs.reduce((s, g) => s + g.attributes[k].array.length, 0)); let o = 0; gs.forEach(g => { a.set(g.attributes[k].array, o); o += g.attributes[k].array.length; }); out.setAttribute(k, new THREE.BufferAttribute(a, names[k])); }
+  return out;
+}
+
+/* one geometry from many parts { k: kind, c: colour, g: geometry or b: size of a block, p: place, r: turn }; with moving on,
+   the attributes for PLACE are added from { t: start, d: duration, m: motion, l: lift, v: point to grow from, a: direction } */
+const CUBE = box(1, 1, 1), ONE = [1, 1, 1], ZERO = [0, 0, 0], UP = [0, 1, 0], LIFT = [0, 0.16, 0];
+function mergeParts(parts, moving) {
+  const n = parts.reduce((s, q) => s + (q.g || CUBE).attributes.position.count, 0), size = { position: 3, normal: 3, uv: 2, color: 3, kind: 1, ...(moving && { ba: 4, bp: 3, bx: 3 }) }, A = {}, out = new THREE.BufferGeometry();
+  for (const k in size) out.setAttribute(k, new THREE.BufferAttribute(A[k] = new Float32Array(n * size[k]), size[k])); let o = 0;
+  for (const q of parts) {
+    const g = (q.g || CUBE).attributes, P = g.position.array, N = g.normal.array, m = g.position.count, [x, y, z] = q.p || ZERO, [w, h, d] = q.b || ONE, [rx, ry, rz] = q.r || ZERO, e = _m.makeRotationFromEuler(_e.set(rx, ry, rz)).elements, D = A.position, M = A.normal, C = A.color, kind = KIND[q.k], a = q.a || UP; let lo = 1e9, hi = -1e9; _c.set(q.c);
+    for (let i = 0; i < m; i++) {
+      const j = (o + i) * 3, f = i * 3, X = P[f] * w, Y = P[f + 1] * h, Z = P[f + 2] * d, u = N[f], v = N[f + 1], t = N[f + 2], px = D[j] = e[0] * X + e[4] * Y + e[8] * Z + x, py = D[j + 1] = e[1] * X + e[5] * Y + e[9] * Z + y, pz = D[j + 2] = e[2] * X + e[6] * Y + e[10] * Z + z;
+      M[j] = e[0] * u + e[4] * v + e[8] * t; M[j + 1] = e[1] * u + e[5] * v + e[9] * t; M[j + 2] = e[2] * u + e[6] * v + e[10] * t; C[j] = _c.r; C[j + 1] = _c.g; C[j + 2] = _c.b; A.kind[o + i] = kind;
+      if (moving) { const s = px * a[0] + py * a[1] + pz * a[2]; if (s < lo) lo = s; if (s > hi) hi = s; }
+    }
+    A.uv.set(g.uv.array, o * 2);
+    if (moving) {
+      const draw = q.m === 'draw', s = lo - (x * a[0] + y * a[1] + z * a[2]), from = draw ? [x + a[0] * s, y + a[1] * s, z + a[2] * s] : q.v || [x, y, z], way = draw ? a.map(v => v * (hi - lo)) : q.l || LIFT, mode = draw ? 2 : q.m === 'pop' ? 1 : 0;
+      const { ba, bp, bx } = A, off = q.off || 0; for (let i = o, j = o * 3, l = o * 4; i < o + m; i++, j += 3, l += 4) { ba[l] = q.t; ba[l + 1] = q.d; ba[l + 2] = mode; ba[l + 3] = off; bp[j] = from[0]; bp[j + 1] = from[1]; bp[j + 2] = from[2]; bx[j] = way[0]; bx[j + 1] = way[1]; bx[j + 2] = way[2]; }
+    }
+    o += m;
+  }
   return out;
 }
 
@@ -180,6 +215,8 @@ const Sound = {
     const hiss = (d, f, Q, v, f2) => { const s = this.noise(d), b = c.createBiquadFilter(), q = c.createGain(); b.type = 'bandpass'; b.frequency.setValueAtTime(f, t); if (f2) b.frequency.linearRampToValueAtTime(f2, t + d); b.Q.value = Q; q.gain.setValueAtTime(v, t); q.gain.exponentialRampToValueAtTime(0.0001, t + d); s.connect(b).connect(q).connect(g); s.start(t); };
     const r = 0.9 + Math.random() * 0.25;
     if (k === 'knock') { tone(230 * r, 95, 0.09, 0.16, 'triangle'); hiss(0.04, 1500 * r, 1.2, 0.18); }
+    if (k === 'stone') { tone(420 * r, 210, 0.05, 0.07, 'triangle'); hiss(0.05, 1900 * r, 1.4, 0.12); }
+    if (k === 'hay') hiss(0.22, 2600 * r, 0.6, 0.07, 1500);
     if (k === 'thud') { tone(120 * r, 45, 0.2, 0.3); hiss(0.1, 320, 0.8, 0.22); }
     if (k === 'dice') { tone(820 * r, 420, 0.04, 0.09, 'triangle'); hiss(0.03, 2900 * r, 2, 0.22); }
     if (k === 'coin') { tone(880, 860, 0.16, 0.06); tone(1320, 1300, 0.22, 0.05, 'sine', 0.06); }
@@ -202,8 +239,8 @@ class World {
     this.scene.fog = new THREE.Fog(0xc3d3da, 90, 420);
     U.n.value = noiseTexture();
     this.speed = RM ? 4 : 1; this.follow = !RM; this.anims = new Set(); this.sites = {}; this.time = 0; this.dirty = 3; this.marks = []; this.pad = [0, 0];
-    this.light(); this.sky(); this.particles(); this.bm = buildingMaterial(); this.plants(); this.diceStage(); this.raider();
-    const o = this.o = new OrbitControls(this.cam, cv); o.enableDamping = true; o.dampingFactor = 0.08; o.minDistance = 12; o.maxDistance = 130; o.minPolarAngle = 0.12; o.maxPolarAngle = 1.32; o.screenSpacePanning = false; o.rotateSpeed = 0.6; o.zoomSpeed = 0.8;
+    this.light(); this.sky(); this.particles(); this.bm = buildingMaterial(); this.warm(); this.plants(); this.diceStage(); this.raider();
+    const o = this.o = new OrbitControls(this.cam, cv); o.enableDamping = true; o.dampingFactor = 0.08; o.minDistance = 8; o.maxDistance = 130; o.minPolarAngle = 0.12; o.maxPolarAngle = 1.32; o.screenSpacePanning = false; o.rotateSpeed = 0.6; o.zoomSpeed = 0.8;
     o.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     let sx = 0, sy = 0, az = 0;
     const grab = () => { this.fly = null; if (this.homeSave) this.homeSave.a += o.getAzimuthalAngle() - az; az = o.getAzimuthalAngle(); };
@@ -481,53 +518,91 @@ class World {
     });
   }
 
-  /* ════════ construction: parts with their start times ════════ */
+  /* ════════ construction ════════
+     Lists of parts for mergeParts() with their start times. Marks: tmp parts are seen only while building (blocks, scaffolding),
+     fin parts only in the finished house (the solid walls that replace the blocks). s: sound when in place, f: a puff of dust */
   partsRoad(p, e) {
     const c = PLAYER[p].hex, P = [], r = mulberry(e.id * 97 + 3), A = this.T.verts[e.a], B = this.T.verts[e.b], L = S, base = this.y(e.x, e.z), hy = u => this.y(lerp(A.x, B.x, u), lerp(A.z, B.z, u)) - base;
     const cut = v => ({ hutir: 0.3, town: 0.35 })[this.sites['v' + v]?.kind] ?? 0.1, u0 = cut(e.a), u1 = 1 - cut(e.b), n = Math.round((u1 - u0) * 17.5) + 1, um = (u0 + u1) / 2; // next to a settlement the road ends at the gate
-    for (const s of [-1, 1]) P.push({ k: 'wood', c: 0x5a4330, g: cyl(0.055, 0.055, L * (u1 - u0), 6), p: [(um - 0.5) * L, hy(um) + 0.06, s * 0.3], r: [0, 0, Math.PI / 2], t: 0.02 + (s > 0 ? 0.08 : 0), d: 0.4, m: 'lay' });
-    for (let i = 0; i < n; i++) { const u = lerp(u0, u1, i / (n - 1)), w = 0.92 + r() * 0.12; P.push({ k: 'wood', c: mix(mix(c, 0xffffff, 0.12 * r()), 0x7a5c3d, i % 5 === 2 ? 0.5 : 0.08), g: box(0.2, 0.06, w), p: [(u - 0.5) * L, hy(u) + 0.13 + r() * 0.012, (r() - 0.5) * 0.05], r: [0, (r() - 0.5) * 0.08, 0], t: 0.3 + i * 0.085, d: 0.42, m: 'plank', s: 'knock' }); }
-    [u0 + 0.03, u1 - 0.03].forEach((u, i) => { for (const s of [-1, 1]) { const x = (u - 0.5) * L; P.push({ k: 'wood', c: 0x5a4330, g: cyl(0.045, 0.055, 0.46, 7), p: [x, hy(u) + 0.26, s * 0.54], t: 1.5 + i * 0.12, d: 0.3, m: 'pop', s: i ? 'knock' : 0 }, { k: 'plaster', c, g: ball(0.085, 9), p: [x, hy(u) + 0.53, s * 0.54], t: 1.68 + i * 0.12, d: 0.3, m: 'pop' }); } });
+    for (const s of [-1, 1]) P.push({ k: 'wood', c: 0x5a4330, g: cyl(0.055, 0.055, L * (u1 - u0), 6), p: [(um - 0.5) * L, hy(um) + 0.06, s * 0.3], r: [0, 0, Math.PI / 2], t: s > 0 ? 0.1 : 0, d: 0.55, m: 'draw', a: [1, 0, 0], s: 'thud' });
+    for (let i = 0; i < n; i++) { const u = lerp(u0, u1, i / (n - 1)), w = 0.92 + r() * 0.12; P.push({ k: 'wood', c: mix(mix(c, 0xffffff, 0.12 * r()), 0x7a5c3d, i % 5 === 2 ? 0.5 : 0.08), g: box(0.2, 0.06, w), p: [(u - 0.5) * L, hy(u) + 0.13 + r() * 0.012, (r() - 0.5) * 0.05], r: [0, (r() - 0.5) * 0.08, 0], t: 0.4 + i * 0.08, d: 0.26, l: [0, 0.3, 0], s: 'knock', f: 1 }); }
+    [u0 + 0.03, u1 - 0.03].forEach((u, i) => { for (const s of [-1, 1]) { const x = (u - 0.5) * L; P.push({ k: 'wood', c: 0x5a4330, g: cyl(0.045, 0.055, 0.46, 7), p: [x, hy(u) + 0.26, s * 0.54], t: 1.5 + i * 0.12, d: 0.3, m: 'draw', s: i ? 'knock' : 0 }, { k: 'plaster', c, g: ball(0.085, 9), p: [x, hy(u) + 0.53, s * 0.54], t: 1.75 + i * 0.12, d: 0.25, m: 'pop' }); } });
     return P;
   }
   /* directions to the neighbouring crossings, where gates are left open */
   gates(v) { const V = this.T.verts[v]; return V.adj.map(a => Math.atan2(this.T.verts[a].z - V.z, this.T.verts[a].x - V.x)).sort((a, b) => a - b); }
-  /* helper: places parts in the building's own coordinates, rotated by ry */
+  /* helper: places parts in the building's own coordinates, rotated by ry. Motions: set, pop, up, x and -x (drawn out along the house) */
   yard(P, bx, bz, ry, t0) {
-    const c = Math.cos(ry), s = Math.sin(ry), Y = new THREE.Matrix4().makeRotationY(ry);
-    return (k, col, g, [x, y, z], t, d, m, rot, snd) => { if (rot) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot))); g.applyMatrix4(Y); P.push({ k, c: col, g, p: [bx + x * c + z * s, y, bz - x * s + z * c], t: t0 + t, d, m, s: snd }); };
+    const c = Math.cos(ry), s = Math.sin(ry), Y = new THREE.Matrix4().makeRotationY(ry), way = { up: UP, x: [c, 0, -s], '-x': [-c, 0, s] };
+    return (k, col, g, [x, y, z], t, d, m, rot, snd, more) => { if (rot) g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rot))); g.applyMatrix4(Y); P.push({ k, c: col, g, p: [bx + x * c + z * s, y, bz - x * s + z * c], t: t0 + t, d, m: way[m] ? 'draw' : m, a: way[m], s: snd, ...more }); };
   }
-  /* khata: a whitewashed cottage under a thatched roof */
-  khata(P, c, bx, bz, ry, t0) {
-    const add = this.yard(P, bx, bz, ry, t0), W = 1.02, D = 0.66, H = 0.42, b = 0.13;
-    add('plaster', 0xa9713f, box(W + 0.16, 0.16, D + 0.16), [0, 0.06, 0], 0, 0.4, 'rise', 0, 'thud'); // earthen ledge around the walls
-    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j], n) => add('wood', 0x6a4c30, box(0.06, H, 0.06), [i * (W / 2 - 0.04), b + H / 2, j * (D / 2 - 0.04)], 0.3 + n * 0.08, 0.3, 'drop', 0, 'knock'));
-    add('plaster', 0xf8f5ee, box(W, H, D), [0, b + H / 2, 0], 0.75, 0.6, 'rise', 0, 'thud');
-    add('plaster', c, box(W + 0.014, 0.075, D + 0.014), [0, b + 0.04, 0], 1.25, 0.3, 'rise');
-    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) add('wood', 0x7a5a3a, box(0.04, 0.04, 0.56), [(i - 1) * 0.36, b + H + 0.2, s * 0.2], 1.3 + i * 0.07, 0.28, 'drop', [s * 0.83, 0, 0], s > 0 ? 'knock' : 0);
-    const n = 5, h = 0.115; // thatch laid tier by tier, each one slightly overhanging the one below
-    for (let i = 0; i < n; i++) { const f = i / n, g = (i + 1) / n; add('hay', mix(0xcfa24a, 0x7d5a22, 0.1 + 0.3 * (i % 2)), hip(lerp(W + 0.46, 0.7, f), lerp(D + 0.46, 0.18, f), lerp(W + 0.36, 0.56, g), lerp(D + 0.36, 0.08, g), h + 0.05), [0, b + H - 0.02 + h * (i + 0.5), 0], 1.65 + i * 0.19, 0.38, 'drop', 0, i % 2 ? 'thud' : 'knock'); }
-    add('hay', 0x9c7634, box(0.72, 0.075, 0.13), [0, b + H + n * h + 0.02, 0], 2.62, 0.3, 'drop', 0, 'thud');
-    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) add('wood', 0x54402c, cyl(0.014, 0.018, 0.26, 5), [(i - 1.5) * 0.18, b + H + n * h + 0.05, 0], 2.72 + i * 0.05, 0.25, 'pop', [s * 0.75, 0, 0]);
-    add('plaster', 0xf3efe6, box(0.14, 0.3, 0.14), [0.27, b + H + n * h + 0.03, -0.06], 2.6, 0.34, 'drop', 0, 'thud'); add('plaster', c, box(0.18, 0.045, 0.18), [0.27, b + H + n * h + 0.18, -0.06], 2.75, 0.3, 'drop');
-    const F = D / 2; // front: blue door, shutters, painted flowers
-    add('wood', 0xf7f4ec, box(0.21, 0.35, 0.02), [0, b + 0.165, F + 0.006], 2.35, 0.28, 'pop'); add('wood', 0x2f6fa8, box(0.16, 0.31, 0.025), [0, b + 0.155, F + 0.012], 2.4, 0.28, 'pop');
-    for (const x of [-0.31, 0.31]) {
-      add('wood', 0xf7f4ec, box(0.17, 0.18, 0.02), [x, b + 0.23, F + 0.006], 2.42, 0.28, 'pop'); add('glass', 0x18242c, box(0.12, 0.13, 0.024), [x, b + 0.23, F + 0.01], 2.46, 0.28, 'pop');
-      add('wood', 0xf7f4ec, box(0.014, 0.13, 0.028), [x, b + 0.23, F + 0.012], 2.48, 0.28, 'pop'); for (const s of [-1, 1]) add('wood', c, box(0.05, 0.18, 0.026), [x + s * 0.113, b + 0.23, F + 0.01], 2.5, 0.28, 'pop');
-      for (let i = 0; i < 5; i++) add('plaster', [0xd0202c, 0xe9b21e, 0x2f7a3a][i % 3], ball(0.017, 6), [x + (i - 2) * 0.045, b + 0.355 - Math.abs(i - 2) * 0.012, F + 0.006], 2.6 + i * 0.03, 0.22, 'pop');
+  /* A stone wall laid block by block, course after course; V: the site. x, y, z: middle of its foot, W and D: size of the house
+     (a wall without D is one row of blocks). The joints follow the pattern of the ashlar shader, so the solid wall replaces the blocks
+     unnoticed. A course takes per seconds; row0 and span line up the courses of separate walls */
+  lay(P, V, { x, y, z, ry = 0, W, D, H, th = 0.09, c, t, per, row0, span = [0, 0.92] }) {
+    const cs = Math.cos(ry), sn = Math.sin(ry), ROW = 8.5, COL = 4.2, lo = V.y + y, hi = lo + H, ys = [lo], a = W / 2 - th / 2, b = D / 2 - th / 2, walls = D ? [[0, b, W], [a, 0, D - 2 * th], [0, -b, W], [-a, 0, D - 2 * th]] : [[0, 0, W]];
+    for (let q = Math.floor(lo * ROW) + 1; q / ROW < hi - 0.03; q++) if (q / ROW > lo + 0.03) ys.push(q / ROW); ys.push(hi); row0 ??= Math.floor((ys[0] + ys[1]) / 2 * ROW);
+    for (let j = 0; j + 1 < ys.length; j++) {
+      const h = ys[j + 1] - ys[j], row = Math.floor((ys[j] + ys[j + 1]) / 2 * ROW), list = [];
+      walls.forEach(([wx, wz, L], w) => {
+        const f = ry + w * Math.PI / 2, dx = Math.cos(f), dz = -Math.sin(f), X = x + wx * cs + wz * sn, Z = z - wx * sn + wz * cs, side = Math.abs(dz) > Math.abs(dx), du = side ? dz : dx, u0 = side ? V.z + Z : V.x + X, q = [-L / 2, L / 2].map(l => (u0 + du * l) * COL + row * 0.5), cut = [-L / 2];
+        const joints = []; for (let i = Math.ceil(Math.min(...q)); i < Math.max(...q); i++) joints.push(((i - row * 0.5) / COL - u0) / du); joints.sort((m, n) => m - n).forEach(l => { if (l > cut[cut.length - 1] + 0.04 && l < L / 2 - 0.04) cut.push(l); }); cut.push(L / 2);
+        for (let i = 0; i + 1 < cut.length; i++) { const l = (cut[i] + cut[i + 1]) / 2; list.push({ b: [cut[i + 1] - cut[i], h, th], p: [X + dx * l, (ys[j] + ys[j + 1]) / 2 - V.y, Z + dz * l], r: [0, f, 0] }); }
+      });
+      list.forEach((q, i) => P.push(Object.assign(q, { k: 'ashlar', c, t: t + per * (row - row0 + lerp(span[0], span[1], i / list.length)), d: 0.24, tmp: 1, s: i % 4 ? 0 : 'stone', f: i % 3 === 0 })));
     }
-    for (const s of [-1, 1]) { add('glass', 0x18242c, box(0.024, 0.13, 0.13), [s * (W / 2 + 0.004), b + 0.23, 0], 2.46, 0.28, 'pop'); for (const q of [-1, 1]) add('wood', c, box(0.026, 0.18, 0.05), [s * (W / 2 + 0.006), b + 0.23, q * 0.095], 2.5, 0.28, 'pop'); }
+  }
+  /* the same for a round tower standing at x, z: size(h) is its radius */
+  layRound(P, V, { x, z, y, lo, hi, size, c, t, per, n = 16 }) {
+    const ROW = 8.5, ys = [lo], base = V.y + y; for (let q = Math.floor((base + lo) * ROW) + 1; q / ROW < base + hi - 0.03; q++) if (q / ROW > base + lo + 0.03) ys.push(q / ROW - base); ys.push(hi);
+    for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i < n; i += 2) {
+      const at = (k, h) => { const a = (i + k + j % 2) / n * TAU, R = size(ys[j + h]); return [x + Math.sin(a) * R, y + ys[j + h], z + Math.cos(a) * R]; }, a0 = at(0, 0), a1 = at(1, 0), a2 = at(2, 0), b0 = at(0, 1), b1 = at(1, 1), b2 = at(2, 1), m0 = [x, y + ys[j], z], m1 = [x, y + ys[j + 1], z];
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([a0, a1, b1, a0, b1, b0, a1, a2, b2, a1, b2, b1, m1, b0, b1, m1, b1, b2, m0, a0, b0, m0, b0, m1, a2, m0, m1, a2, m1, b2].flat(), 3)); g.computeVertexNormals(); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(60), 2));
+      const v = b1.map((q, k) => (q + (k === 1 ? a1[1] : m1[k])) / 2); P.push({ k: 'ashlar', c: c(ys[j]), g, v, t: t + per * (j + 0.9 * i / n), d: 0.24, tmp: 1, s: i % 8 ? 0 : 'stone', f: i % 6 === 0 });
+    }
+  }
+  /* khata: clay bricks, then whitewash from the ground up, then rafters and a thatched roof laid tier by tier */
+  khata(P, c, bx, bz, ry, t0) {
+    const add = this.yard(P, bx, bz, ry, t0), W = 1.02, D = 0.66, H = 0.42, b = 0.13, F = D / 2, r = mulberry(41);
+    add('plaster', 0xa9713f, box(W + 0.16, 0.16, D + 0.16), [0, 0.06, 0], 0, 0.35, 'up', 0, 'thud'); // earthen ledge around the walls
+    const rows = 6, h = H / rows, th = 0.08, cs = Math.cos(ry), sn = Math.sin(ry), openings = [[0, 0.1, 0.33], [-0.31, 0.08, 0.33], [0.31, 0.08, 0.33]];
+    for (let j = 0; j < rows; j++) { // each course runs round the house; the front has a door and two windows
+      const list = []; [[0, F - th / 2, W], [W / 2 - th / 2, 0, D - 2 * th], [0, th / 2 - F, W], [th / 2 - W / 2, 0, D - 2 * th]].forEach(([wx, wz, L], w) => {
+        const n = Math.round(L / 0.15), f = ry + w * Math.PI / 2, y = b + (j + 0.5) * h, step = L / n, X = bx + wx * cs + wz * sn, Z = bz - wx * sn + wz * cs;
+        for (let i = 0; i <= n; i++) { const half = j % 2 && (i === 0 || i === n), l = -L / 2 + (j % 2 ? (i === 0 ? 0.25 : i === n ? n - 0.25 : i) : i + 0.5) * step, len = half ? step / 2 : step; if (!(j % 2) && i === n) continue; if (w === 0 && openings.some(([o, q, top], k) => Math.abs(l - o) < q && y - b < top && (!k || y - b > 0.12))) continue; list.push({ b: [len - 0.012, h - 0.01, th], p: [X + Math.cos(f) * l, y, Z - Math.sin(f) * l], r: [0, f, 0] }); }
+      });
+      list.forEach((q, i) => P.push(Object.assign(q, { b: [q.b[0], q.b[1], q.b[2] - 0.008], k: 'plaster', c: mix(0xc08a52, 0x8f5a30, r()), t: t0 + 0.28 + j * 0.25 + 0.23 * i / list.length, d: 0.22, tmp: 1, s: i % 4 ? 0 : 'stone', f: i % 4 === 0 })));
+    }
+    add('plaster', 0xf8f5ee, box(W, H, D), [0, b + H / 2, 0], 1.8, 0.6, 'up'); add('plaster', c, box(W + 0.014, 0.075, D + 0.014), [0, b + 0.04, 0], 2.25, 0.3, 'x');
+    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) add('wood', 0x7a5a3a, box(0.04, 0.04, 0.56), [(i - 1) * 0.36, b + H + 0.2, s * 0.2], 2.1 + i * 0.09, 0.26, 'set', [s * 0.83, 0, 0], s > 0 ? 'knock' : 0);
+    const n = 5, k = 0.115; // each tier of thatch slightly overhangs the one below
+    for (let i = 0; i < n; i++) { const f = i / n, g = (i + 1) / n; add('hay', mix(0xcfa24a, 0x7d5a22, 0.1 + 0.3 * (i % 2)), hip(lerp(W + 0.46, 0.7, f), lerp(D + 0.46, 0.18, f), lerp(W + 0.36, 0.56, g), lerp(D + 0.36, 0.08, g), k + 0.05), [0, b + H - 0.02 + k * (i + 0.5), 0], 2.45 + i * 0.2, 0.34, i % 2 ? '-x' : 'x', 0, 'hay', { f: 1 }); }
+    const top = b + H + n * k; add('hay', 0x9c7634, box(0.72, 0.075, 0.13), [0, top + 0.02, 0], 3.45, 0.26, 'x', 0, 'hay');
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) add('wood', 0x54402c, cyl(0.014, 0.018, 0.26, 5), [(i - 1.5) * 0.18, top + 0.05, 0], 3.6 + i * 0.05, 0.22, 'pop', [s * 0.75, 0, 0]);
+    add('plaster', 0xf3efe6, box(0.14, 0.3, 0.14), [0.27, top + 0.03, -0.06], 3.4, 0.3, 'up', 0, 'stone'); add('plaster', c, box(0.18, 0.045, 0.18), [0.27, top + 0.18, -0.06], 3.65, 0.25, 'set');
+    // front: blue door, shutters, painted flowers
+    add('wood', 0xf7f4ec, box(0.21, 0.35, 0.02), [0, b + 0.165, F + 0.006], 2.45, 0.28, 'pop'); add('wood', 0x2f6fa8, box(0.16, 0.31, 0.025), [0, b + 0.155, F + 0.012], 2.5, 0.28, 'pop', 0, 'knock');
+    for (const x of [-0.31, 0.31]) {
+      add('wood', 0xf7f4ec, box(0.17, 0.18, 0.02), [x, b + 0.23, F + 0.006], 2.5, 0.28, 'pop'); add('glass', 0x18242c, box(0.12, 0.13, 0.024), [x, b + 0.23, F + 0.01], 2.54, 0.28, 'pop');
+      add('wood', 0xf7f4ec, box(0.014, 0.13, 0.028), [x, b + 0.23, F + 0.012], 2.56, 0.28, 'pop'); for (const s of [-1, 1]) add('wood', c, box(0.05, 0.18, 0.026), [x + s * 0.113, b + 0.23, F + 0.01], 2.7, 0.28, 'pop');
+      for (let i = 0; i < 5; i++) add('plaster', [0xd0202c, 0xe9b21e, 0x2f7a3a][i % 3], ball(0.017, 6), [x + (i - 2) * 0.045, b + 0.355 - Math.abs(i - 2) * 0.012, F + 0.006], 3.0 + i * 0.05, 0.22, 'pop');
+    }
+    for (const s of [-1, 1]) { add('glass', 0x18242c, box(0.024, 0.13, 0.13), [s * (W / 2 + 0.004), b + 0.23, 0], 2.54, 0.28, 'pop'); for (const q of [-1, 1]) add('wood', c, box(0.026, 0.18, 0.05), [s * (W / 2 + 0.006), b + 0.23, q * 0.095], 2.7, 0.28, 'pop'); }
+  }
+  /* rows of boards on one slope of a gable roof: laid from the eaves up, board by board */
+  boards(add, c, W, n, per, t, spot, len, tilt, s) {
+    const w = W / n; for (let i = 0; i < 4; i++) for (let j = 0; j < n; j++) { const [y, z] = spot(i), q = s > 0 ? j : n - 1 - j; add('shingle', mix(mix(c, i % 2 ? 0x000000 : 0xffffff, 0.07), 0x000000, (q * 7 + i * 3) % 5 * 0.018), box(w + 0.004, 0.038, len), [(q + 0.5) * w - W / 2, y, z], t + (i + j / n) * per, 0.22, 'set', [s * tilt, 0, 0], j % 3 ? 0 : 'knock', { l: [0, 0.12, 0], f: j % 3 === 1 }); }
   }
   /* komora: a log storehouse with a porch, shingled in the player's colour */
   komora(P, c, bx, bz, ry, t0) {
-    const add = this.yard(P, bx, bz, ry, t0), W = 0.54, D = 0.42;
-    for (const i of [-1, 1]) for (const j of [-1, 1]) add('stone', 0x9b9486, box(0.12, 0.12, 0.12), [i * 0.22, 0.05, j * 0.16], 0, 0.3, 'pop', 0, i > 0 ? 'thud' : 0);
-    for (let i = 0; i < 6; i++) add('wood', mix(0x9a7147, 0x6b4a2b, (i * 3 % 5) / 5), i % 2 ? box(W + 0.1, 0.075, D) : box(W, 0.075, D + 0.1), [0, 0.14 + i * 0.072, 0], 0.2 + i * 0.11, 0.3, 'drop', 0, 'knock');
-    for (const s of [-1, 1]) add('wood', 0x7a5a3a, cyl(0.02, 0.026, 0.42, 6), [s * 0.24, 0.31, D / 2 + 0.15], 0.85, 0.28, 'drop', 0, 'knock'); add('wood', 0x7a5a3a, box(0.62, 0.035, 0.2), [0, 0.115, D / 2 + 0.11], 0.8, 0.28, 'drop');
-    add('wood', 0x3b2a1b, box(0.15, 0.28, 0.02), [0, 0.28, D / 2 + 0.054], 1.0, 0.26, 'pop'); for (const s of [-1, 1]) add('wood', 0x8a6a48, gable(D + 0.06, 0.26, 0.04), [s * (W / 2), 0.55, 0], 0.95, 0.3, 'rise', [0, Math.PI / 2, 0]);
-    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const q = (i + 0.5) / 4, run = s > 0 ? 0.46 : 0.32; add('shingle', mix(c, i % 2 ? 0x000000 : 0xffffff, 0.07), box(W + 0.2, 0.035, run / 4 + 0.075), [0, 0.86 - (1 - q) * (s > 0 ? 0.31 : 0.27), s * (1 - q) * run], 1.1 + i * 0.12 + (s > 0 ? 0.05 : 0), 0.32, 'drop', [s * (s > 0 ? 0.56 : 0.68), 0, 0], 'knock'); }
-    add('wood', mix(c, 0x000000, 0.35), box(W + 0.24, 0.05, 0.07), [0, 0.88, 0], 1.65, 0.3, 'drop', 0, 'knock');
+    const add = this.yard(P, bx, bz, ry, t0), W = 0.54, D = 0.42; let k = 0;
+    for (const i of [-1, 1]) for (const j of [-1, 1]) add('stone', 0x9b9486, box(0.12, 0.12, 0.12), [i * 0.22, 0.05, j * 0.16], 0.04 * k++, 0.28, 'set', 0, 'stone'); k = 0;
+    for (let i = 0; i < 6; i++) for (const s of [-1, 1]) add('wood', mix(0x9a7147, 0x6b4a2b, (i * 3 % 5) / 5 + s * 0.05), i % 2 ? box(W + 0.1, 0.075, 0.075) : box(0.075, 0.075, D + 0.1), i % 2 ? [0, 0.14 + i * 0.072, s * (D / 2 - 0.037)] : [s * (W / 2 - 0.037), 0.14 + i * 0.072, 0], 0.25 + 0.1 * k++, 0.26, 'set', 0, 'knock', { f: 1 }); // logs crosswise
+    add('wood', 0x7d5a38, box(W - 0.02, 0.43, D - 0.02), [0, 0.32, 0], 0.4, 1.1, 'up'); // the gaps between the logs are filled as the walls grow
+    for (const s of [-1, 1]) add('wood', 0x7a5a3a, cyl(0.02, 0.026, 0.42, 6), [s * 0.24, 0.31, D / 2 + 0.15], 1.35, 0.28, 'up', 0, 'knock'); add('wood', 0x7a5a3a, box(0.62, 0.035, 0.2), [0, 0.115, D / 2 + 0.11], 1.2, 0.28, 'x');
+    add('wood', 0x3b2a1b, box(0.15, 0.28, 0.02), [0, 0.28, D / 2 + 0.054], 1.5, 0.26, 'pop'); for (const s of [-1, 1]) add('wood', 0x8a6a48, gable(D + 0.06, 0.26, 0.04), [s * (W / 2), 0.55, 0], 1.45, 0.3, 'up', [0, Math.PI / 2, 0]);
+    for (const s of [-1, 1]) { const run = s > 0 ? 0.46 : 0.32; this.boards(add, c, W + 0.2, 5, 0.27, s > 0 ? 1.7 : 1.62, i => { const q = (i + 0.5) / 4; return [0.86 - (1 - q) * (s > 0 ? 0.31 : 0.27), s * (1 - q) * run]; }, run / 4 + 0.075, s > 0 ? 0.56 : 0.68, s); }
+    add('wood', mix(c, 0x000000, 0.35), box(W + 0.24, 0.05, 0.07), [0, 0.88, 0], 2.85, 0.3, 'x', 0, 'knock');
   }
   /* ring of a palisade or a wall; f(angle, index, next to a gate) */
   ring(v, n, gap, f) { const G = this.gates(v), D = (a, d) => Math.abs(Math.atan2(Math.sin(a - d), Math.cos(a - d))), step = TAU / n; for (let i = 0; i < n; i++) { const a = i * step, d = Math.min(...G.map(g => D(a, g))); if (d >= gap) f(a, i, d < gap + step); } }
@@ -536,86 +611,90 @@ class World {
     P.push({ k: 'plaster', c: 0xa38654, g: cyl(1.16, 1.2, 0.1, 26), p: [0, 0.0, 0], t: 0, d: 0.5, m: 'pop' }); // trodden yard
     this.khata(P, c, -0.2, -0.36, 0.1, 0.1); this.komora(P, c, 0.6, 0.38, -0.55, 0.9);
     // well with a sweep
-    const w = this.yard(P, -0.5, 0.56, 0.4, 1.6); for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { w('wood', 0x8a6a48, box(0.26, 0.05, 0.035), [0, 0.08 + i * 0.055, s * 0.1], i * 0.07, 0.26, 'drop', 0, s > 0 ? 'knock' : 0); w('wood', 0x7a5a3a, box(0.035, 0.05, 0.26), [s * 0.1, 0.1 + i * 0.055, 0], 0.04 + i * 0.07, 0.26, 'drop'); }
-    w('wood', 0x5d452d, cyl(0.022, 0.032, 0.78, 7), [-0.36, 0.42, 0], 0.3, 0.3, 'drop', 0, 'knock'); w('wood', 0x6b5033, cyl(0.013, 0.022, 1.02, 6), [-0.22, 0.86, 0], 0.5, 0.35, 'drop', [0, 0, -1.12], 'knock'); w('wood', 0x3c3026, cyl(0.007, 0.007, 0.62, 4), [0.23, 0.77, 0], 0.7, 0.3, 'pop'); w('wood', 0x7a5a3a, cyl(0.045, 0.035, 0.08, 8), [0.23, 0.43, 0], 0.75, 0.3, 'pop');
+    const w = this.yard(P, -0.5, 0.56, 0.4, 1.9); for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { w('wood', 0x8a6a48, box(0.26, 0.05, 0.035), [0, 0.08 + i * 0.055, s * 0.1], i * 0.16, 0.22, 'set', 0, s > 0 ? 'knock' : 0); w('wood', 0x7a5a3a, box(0.035, 0.05, 0.26), [s * 0.1, 0.1 + i * 0.055, 0], 0.08 + i * 0.16, 0.22, 'set'); }
+    w('wood', 0x5d452d, cyl(0.022, 0.032, 0.78, 7), [-0.36, 0.42, 0], 0.55, 0.3, 'up', 0, 'knock'); w('wood', 0x6b5033, cyl(0.013, 0.022, 1.02, 6), [-0.22, 0.86, 0], 0.85, 0.3, 'set', [0, 0, -1.12], 'knock'); w('wood', 0x3c3026, cyl(0.007, 0.007, 0.62, 4), [0.23, 0.77, 0], 1.1, 0.25, 'pop'); w('wood', 0x7a5a3a, cyl(0.045, 0.035, 0.08, 8), [0.23, 0.43, 0], 1.2, 0.25, 'pop');
     // sunflowers by the cottage
-    [[-0.86, -0.1], [-0.78, 0.08], [-0.9, 0.12], [0.44, -0.5], [0.5, -0.32]].forEach(([x, z], i) => { const h = 0.34 + r() * 0.16; P.push({ k: 'plaster', c: 0x4f7a2c, g: cyl(0.011, 0.015, h, 5), p: [x, h / 2 + 0.03, z], t: 3.0 + i * 0.06, d: 0.35, m: 'rise' }, { k: 'plaster', c: 0xf5b817, g: cyl(0.075, 0.06, 0.022, 12), p: [x, h + 0.05, z + 0.02], r: [1.0, 0, 0], t: 3.2 + i * 0.06, d: 0.3, m: 'pop' }, { k: 'plaster', c: 0x4a2c14, g: cyl(0.036, 0.036, 0.034, 10), p: [x, h + 0.054, z + 0.024], r: [1.0, 0, 0], t: 3.22 + i * 0.06, d: 0.3, m: 'pop' }); });
-    // palisade with painted tips and clay pots
-    this.ring(v, 54, 0.37, (a, i, gate) => { const x = Math.cos(a) * R, z = Math.sin(a) * R, h = (gate ? 0.66 : 0.44) + r() * 0.05, y = hy(x, z), t = 2.2 + i * 0.024, q = gate ? 0.082 : 0.066; P.push({ k: 'wood', c: mix(0x8d6b48, 0x5a422b, r()), g: cyl(q * 0.92, q, h + 0.2, 6), p: [x, y + h / 2 - 0.1, z], t, d: 0.3, m: 'post', s: i % 5 ? 0 : 'knock' }, { k: 'wood', c: gate ? c : mix(c, 0x7a5a3a, 0.18), g: cone(q, gate ? 0.18 : 0.13, 6), p: [x, y + h + (gate ? 0.09 : 0.062), z], t, d: 0.3, m: 'post' }); if (i % 11 === 4 && !gate) P.push({ k: 'plaster', c: [0xb4512a, 0xcf7b45, 0x8d3d20][i % 3], g: cyl(0.045, 0.035, 0.1, 9), p: [x, y + h + 0.13, z], r: [Math.PI, 0, 0], t: t + 0.6, d: 0.3, m: 'pop' }); });
-    return P.concat(this.flag(c, -0.98, -0.52, 1.7, 3.35, 0.6));
+    [[-0.86, -0.1], [-0.78, 0.08], [-0.9, 0.12], [0.44, -0.5], [0.5, -0.32]].forEach(([x, z], i) => { const h = 0.34 + r() * 0.16; P.push({ k: 'plaster', c: 0x4f7a2c, g: cyl(0.011, 0.015, h, 5), p: [x, h / 2 + 0.03, z], t: 3.5 + i * 0.07, d: 0.4, m: 'draw' }, { k: 'plaster', c: 0xf5b817, g: cyl(0.075, 0.06, 0.022, 12), p: [x, h + 0.05, z + 0.02], r: [1.0, 0, 0], t: 3.85 + i * 0.07, d: 0.3, m: 'pop' }, { k: 'plaster', c: 0x4a2c14, g: cyl(0.036, 0.036, 0.034, 10), p: [x, h + 0.054, z + 0.024], r: [1.0, 0, 0], t: 3.87 + i * 0.07, d: 0.3, m: 'pop' }); });
+    // palisade with painted tips and clay pots, stake by stake around the yard
+    this.ring(v, 54, 0.37, (a, i, gate) => { const x = Math.cos(a) * R, z = Math.sin(a) * R, h = (gate ? 0.66 : 0.44) + r() * 0.05, y = hy(x, z), t = 2.6 + i * 0.03, q = gate ? 0.082 : 0.066, move = { t, d: 0.26, v: [x, y, z], l: [0, 0.3, 0] }; P.push({ k: 'wood', c: mix(0x8d6b48, 0x5a422b, r()), g: cyl(q * 0.92, q, h + 0.2, 6), p: [x, y + h / 2 - 0.1, z], ...move, s: i % 3 ? 0 : 'knock', f: i % 4 === 0 }, { k: 'wood', c: gate ? c : mix(c, 0x7a5a3a, 0.18), g: cone(q, gate ? 0.18 : 0.13, 6), p: [x, y + h + (gate ? 0.09 : 0.062), z], ...move }); if (i % 11 === 4 && !gate) P.push({ k: 'plaster', c: [0xb4512a, 0xcf7b45, 0x8d3d20][i % 3], g: cyl(0.045, 0.035, 0.1, 9), p: [x, y + h + 0.13, z], r: [Math.PI, 0, 0], t: t + 0.4, d: 0.28, m: 'pop' }); });
+    return P.concat(this.flag(c, -0.98, -0.52, 1.7, 4.2, 0.6));
   }
   /* stone building with a gable roof */
-  stoneHouse(P, c, bx, bz, ry, t0, W, D, H) {
-    const add = this.yard(P, bx, bz, ry, t0), run = D / 2 + 0.09, rise = 0.24, ang = Math.atan2(rise, run);
-    add('ashlar', 0xb3aa97, box(W + 0.08, 0.14, D + 0.08), [0, 0.07, 0], 0, 0.35, 'rise', 0, 'thud'); add('ashlar', 0xd3cab6, box(W, H, D), [0, 0.12 + H / 2, 0], 0.25, 0.55, 'rise', 0, 'thud');
-    for (const s of [-1, 1]) add('ashlar', 0xd3cab6, gable(D, rise, 0.05), [s * (W / 2 - 0.025), 0.12 + H, 0], 0.7, 0.3, 'rise', [0, Math.PI / 2, 0]);
-    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) { const q = (i + 0.5) / 4; add('shingle', mix(c, i % 2 ? 0x000000 : 0xffffff, 0.06), box(W + 0.14, 0.04, run / 4 + 0.07), [0, 0.12 + H + rise + 0.05 - (1 - q) * rise, s * (1 - q) * run], 0.85 + i * 0.1 + (s > 0 ? 0.04 : 0), 0.3, 'drop', [s * ang, 0, 0], s > 0 ? 'knock' : 0); }
-    add('shingle', mix(c, 0x000000, 0.35), box(W + 0.16, 0.05, 0.07), [0, 0.12 + H + rise + 0.07, 0], 1.3, 0.28, 'drop'); add('ashlar', 0xb3aa97, box(0.12, 0.3, 0.12), [W * 0.28, 0.12 + H + rise + 0.04, -0.06], 1.25, 0.3, 'drop', 0, 'thud');
-    add('wood', 0x4b3018, box(0.13, 0.25, 0.02), [0, 0.25, D / 2 + 0.008], 1.1, 0.26, 'pop'); for (const s of [-1, 1]) { add('plaster', 0xefe9da, box(0.12, 0.14, 0.016), [s * W * 0.31, 0.33, D / 2 + 0.006], 1.1, 0.26, 'pop'); add('glass', 0x18242c, box(0.08, 0.1, 0.022), [s * W * 0.31, 0.33, D / 2 + 0.008], 1.14, 0.26, 'pop'); }
+  stoneHouse(P, V, c, bx, bz, ry, t0, W, D, H) {
+    const add = this.yard(P, bx, bz, ry, t0), run = D / 2 + 0.09, rise = 0.24, ang = Math.atan2(rise, run), roof = 0.12 + H + rise;
+    add('ashlar', 0xb3aa97, box(W + 0.08, 0.14, D + 0.08), [0, 0.07, 0], 0, 0.35, 'up', 0, 'thud'); add('ashlar', 0xd3cab6, box(W, H, D), [0, 0.12 + H / 2, 0], 0, 0, '', 0, 0, { fin: 1 }); this.lay(P, V, { x: bx, y: 0.12, z: bz, ry, W, D, H, c: 0xd3cab6, t: t0 + 0.25, per: 0.26 });
+    for (const s of [-1, 1]) add('ashlar', 0xd3cab6, gable(D, rise, 0.05), [s * (W / 2 - 0.025), 0.12 + H, 0], 1.25, 0.3, 'up', [0, Math.PI / 2, 0], 'stone');
+    for (const s of [-1, 1]) this.boards(add, c, W + 0.14, 4, 0.2, s > 0 ? 1.5 : 1.44, i => { const q = (i + 0.5) / 4; return [roof + 0.05 - (1 - q) * rise, s * (1 - q) * run]; }, run / 4 + 0.07, ang, s);
+    add('shingle', mix(c, 0x000000, 0.35), box(W + 0.16, 0.05, 0.07), [0, roof + 0.07, 0], 2.35, 0.26, 'x'); add('ashlar', 0xb3aa97, box(0.12, 0.3, 0.12), [W * 0.28, roof + 0.04, -0.06], 2.3, 0.3, 'up', 0, 'stone');
+    add('wood', 0x4b3018, box(0.13, 0.25, 0.02), [0, 0.25, D / 2 + 0.008], 1.5, 0.26, 'pop'); for (const s of [-1, 1]) { add('plaster', 0xefe9da, box(0.12, 0.14, 0.016), [s * W * 0.31, 0.33, D / 2 + 0.006], 1.5, 0.26, 'pop'); add('glass', 0x18242c, box(0.08, 0.1, 0.022), [s * W * 0.31, 0.33, D / 2 + 0.008], 1.54, 0.26, 'pop'); }
   }
   partsTown(p, v) {
-    const c = PLAYER[p].hex, P = [], V = this.T.verts[v], R = 1.4, y0 = this.y(V.x, V.z), hy = (x, z) => this.y(V.x + x, V.z + z) - y0, cx = -0.12, cz = -0.3;
-    P.push({ k: 'ashlar', c: 0xa79f8d, g: cyl(1.36, 1.4, 0.12, 30), p: [0, 0.01, 0], t: 0.1, d: 0.55, m: 'pop', s: 'thud' }); // paving
-    // scaffolding around the church, removed at the end
-    for (const a of [-1, 1]) for (const b of [-1, 0, 1]) P.push({ k: 'wood', c: 0xb0926a, g: cyl(0.02, 0.025, 1.7, 5), p: [cx + b * 0.55, 0.85, cz + a * 0.42], t: 0.15, d: 0.35, m: 'pop', s: b ? 0 : 'knock', off: 4.0 });
-    for (let j = 0; j < 3; j++) for (const a of [-1, 1]) P.push({ k: 'wood', c: 0xb0926a, g: box(1.2, 0.03, 0.07), p: [cx, 0.45 + j * 0.45, cz + a * 0.42], t: 0.3 + j * 0.1, d: 0.3, m: 'drop', off: 3.95 - j * 0.12 });
+    const c = PLAYER[p].hex, P = [], T0 = this.T.verts[v], R = 1.4, y0 = this.y(T0.x, T0.z), V = { x: T0.x, y: y0, z: T0.z }, hy = (x, z) => this.y(V.x + x, V.z + z) - y0, cx = -0.12, cz = -0.3;
+    P.push({ k: 'ashlar', c: 0xa79f8d, g: cyl(1.36, 1.4, 0.12, 30), p: [0, 0.01, 0], t: 0.55, d: 0.5, m: 'pop', s: 'thud' }); // paving
+    // scaffolding around the church, taken down at the end
+    for (const a of [-1, 1]) for (const b of [-1, 0, 1]) P.push({ k: 'wood', c: 0xb0926a, g: cyl(0.02, 0.025, 1.7, 5), p: [cx + b * 0.55, 0.85, cz + a * 0.42], t: 0.8, d: 0.4, m: 'draw', s: b ? 0 : 'knock', off: 4.5, tmp: 1 });
+    for (let j = 0; j < 3; j++) for (const a of [-1, 1]) P.push({ k: 'wood', c: 0xb0926a, g: box(1.2, 0.03, 0.07), p: [cx, 0.45 + j * 0.45, cz + a * 0.42], t: 1.0 + j * 0.12, d: 0.3, m: 'draw', a: [1, 0, 0], off: 4.45 - j * 0.12, tmp: 1 });
     // stone church with a golden pear-shaped dome
-    const add = this.yard(P, cx, cz, 0.06, 0.4), st = 0xe8e1d0;
-    add('ashlar', 0xb3aa97, box(1.0, 0.16, 0.62), [0, 0.08, 0], 0, 0.4, 'rise', 0, 'thud');
-    for (let i = 0; i < 4; i++) add('ashlar', st, box(0.88, 0.15, 0.5), [0, 0.225 + i * 0.148, 0], 0.3 + i * 0.2, 0.36, 'drop', 0, 'thud');
-    add('ashlar', st, cyl(0.2, 0.2, 0.46, 14), [-0.44, 0.37, 0], 0.9, 0.45, 'rise', 0, 'thud'); add('shingle', c, cone(0.24, 0.2, 14), [-0.44, 0.69, 0], 1.5, 0.3, 'drop', 0, 'knock');
-    for (const s of [-1, 1]) { for (const x of [-0.18, 0.08, 0.34]) { add('plaster', 0xcfc6b2, box(0.1, 0.26, 0.016), [x, 0.5, s * 0.254], 1.5, 0.26, 'pop'); add('glass', 0x18242c, box(0.06, 0.21, 0.022), [x, 0.5, s * 0.256], 1.54, 0.26, 'pop'); } }
-    add('ashlar', st, gable(0.5, 0.2, 0.05), [0.415, 0.745, 0], 1.3, 0.3, 'rise', [0, Math.PI / 2, 0]); add('ashlar', st, gable(0.5, 0.2, 0.05), [-0.415, 0.745, 0], 1.3, 0.3, 'rise', [0, Math.PI / 2, 0]);
-    for (let i = 0; i < 3; i++) for (const s of [-1, 1]) { const q = (i + 0.5) / 3; add('shingle', mix(c, i % 2 ? 0x000000 : 0xffffff, 0.06), box(0.98, 0.04, 0.175), [0, 0.985 - (1 - q) * 0.21, s * (1 - q) * 0.32], 1.45 + i * 0.12, 0.3, 'drop', [s * 0.58, 0, 0], s > 0 ? 'knock' : 0); }
-    add('wood', 0x4b3018, box(0.02, 0.3, 0.17), [0.444, 0.31, 0], 1.7, 0.26, 'pop');
-    const dome = (k, x, y, t) => { const pr = [[0.95, 0], [1.02, 0.08], [1.12, 0.24], [1.06, 0.42], [0.8, 0.62], [0.42, 0.8], [0.22, 0.95], [0.2, 1.05], [0.3, 1.14], [0.2, 1.26], [0.05, 1.36], [0.0, 1.4]].map(([a, b]) => new THREE.Vector2(a * k, b * k)), g = finish(new THREE.LatheGeometry(pr, 18), (a, b) => [a, b]); add('metal', 0xf0b93a, g, [x, y, 0], t, 0.42, 'drop', 0, 'coin'); add('metal', 0xf6cf62, box(0.018, k * 0.95, 0.018), [x, y + k * 1.75, 0], t + 0.3, 0.26, 'pop'); add('metal', 0xf6cf62, box(0.018, 0.018, k * 0.6), [x, y + k * 1.9, 0], t + 0.32, 0.26, 'pop'); };
-    add('plaster', 0xf4efe4, cyl(0.17, 0.18, 0.34, 12), [-0.04, 1.08, 0], 1.95, 0.36, 'drop', 0, 'thud'); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.5; add('glass', 0x18242c, box(0.045, 0.17, 0.03), [-0.04 + Math.cos(a) * 0.165, 1.1, Math.sin(a) * 0.165], 2.2, 0.25, 'pop', [0, Math.PI / 2 - a, 0]); }
-    dome(0.21, -0.04, 1.25, 2.3); add('plaster', 0xf4efe4, cyl(0.075, 0.08, 0.2, 10), [0.34, 1.05, 0], 2.15, 0.32, 'drop', 0, 'thud'); dome(0.1, 0.34, 1.15, 2.5);
+    const add = this.yard(P, cx, cz, 0.06, 0), st = 0xe8e1d0, fin = { fin: 1 }, at = (x, z) => [cx + x * Math.cos(0.06) + z * Math.sin(0.06), cz - x * Math.sin(0.06) + z * Math.cos(0.06)], apse = at(-0.44, 0);
+    add('ashlar', 0xb3aa97, box(1.0, 0.16, 0.62), [0, 0.08, 0], 0.75, 0.4, 'up', 0, 'thud');
+    add('ashlar', st, box(0.88, 0.594, 0.5), [0, 0.447, 0], 0, 0, '', 0, 0, fin); this.lay(P, V, { x: cx, y: 0.15, z: cz, ry: 0.06, W: 0.88, D: 0.5, H: 0.594, c: st, t: 1.05, per: 0.29 });
+    add('ashlar', st, cyl(0.2, 0.2, 0.46, 16), [-0.44, 0.37, 0], 0, 0, '', 0, 0, fin); this.layRound(P, V, { x: apse[0], z: apse[1], y: 0, lo: 0.14, hi: 0.6, size: () => 0.2, c: () => st, t: 1.1, per: 0.29 }); add('shingle', c, cone(0.24, 0.2, 14), [-0.44, 0.69, 0], 2.6, 0.35, 'up', 0, 'knock');
+    for (const s of [-1, 1]) { for (const x of [-0.18, 0.08, 0.34]) { add('plaster', 0xcfc6b2, box(0.1, 0.26, 0.016), [x, 0.5, s * 0.254], 2.75, 0.26, 'pop'); add('glass', 0x18242c, box(0.06, 0.21, 0.022), [x, 0.5, s * 0.256], 2.8, 0.26, 'pop'); } }
+    for (const s of [-1, 1]) add('ashlar', st, gable(0.5, 0.2, 0.05), [s * 0.415, 0.745, 0], 2.7, 0.3, 'up', [0, Math.PI / 2, 0], 'stone');
+    for (const s of [-1, 1]) this.boards(add, c, 0.98, 6, 0.24, s > 0 ? 2.95 : 2.9, i => { const q = (i + 0.5) / 4; return [0.985 - (1 - q) * 0.21, s * (1 - q) * 0.32]; }, 0.14, 0.58, s);
+    add('wood', 0x4b3018, box(0.02, 0.3, 0.17), [0.444, 0.31, 0], 2.8, 0.26, 'pop');
+    const dome = (k, x, y, t) => { const pr = [[0.95, 0], [1.02, 0.08], [1.12, 0.24], [1.06, 0.42], [0.8, 0.62], [0.42, 0.8], [0.22, 0.95], [0.2, 1.05], [0.3, 1.14], [0.2, 1.26], [0.05, 1.36], [0.0, 1.4]].map(([a, b]) => new THREE.Vector2(a * k, b * k)), g = finish(new THREE.LatheGeometry(pr, 18), (a, b) => [a, b]); add('metal', 0xf0b93a, g, [x, y, 0], t, 0.5, 'up', 0, 'coin'); add('metal', 0xf6cf62, box(0.018, k * 0.95, 0.018), [x, y + k * 1.75, 0], t + 0.4, 0.26, 'up'); add('metal', 0xf6cf62, box(0.018, 0.018, k * 0.6), [x, y + k * 1.9, 0], t + 0.55, 0.26, 'pop'); };
+    add('plaster', 0xf4efe4, cyl(0.17, 0.18, 0.34, 12), [-0.04, 1.08, 0], 3.6, 0.36, 'up', 0, 'thud'); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.5; add('glass', 0x18242c, box(0.045, 0.17, 0.03), [-0.04 + Math.cos(a) * 0.165, 1.1, Math.sin(a) * 0.165], 3.9, 0.25, 'pop', [0, Math.PI / 2 - a, 0]); }
+    dome(0.21, -0.04, 1.25, 3.9); add('plaster', 0xf4efe4, cyl(0.075, 0.08, 0.2, 10), [0.34, 1.05, 0], 3.75, 0.3, 'up'); dome(0.1, 0.34, 1.15, 4.0);
     // stone houses
-    this.stoneHouse(P, c, 0.62, 0.52, -0.5, 1.5, 0.52, 0.38, 0.36); this.stoneHouse(P, c, -0.58, 0.58, 0.55, 1.9, 0.44, 0.34, 0.3);
-    // crenellated wall, gate piers and round towers
-    const G = this.gates(v), N = 32; this.ring(v, N, 0.33, (a, i, gate) => { const x = Math.cos(a) * R, z = Math.sin(a) * R, y = hy(x, z), ry = -a - Math.PI / 2, h = gate ? 0.8 : 0.52, t = 1.0 + i * 0.05, g = box(gate ? 0.2 : 0.3, h + 0.3, gate ? 0.26 : 0.17); g.applyMatrix4(new THREE.Matrix4().makeRotationY(ry)); P.push({ k: 'ashlar', c: mix(0xbdb4a0, 0x9d9482, (i * 7 % 5) / 5), g, p: [x, y + h / 2 - 0.15, z], t, d: 0.45, m: 'rise', s: i % 4 ? 0 : 'thud' }); if (gate) { const q = cone(0.2, 0.2, 4); q.applyMatrix4(new THREE.Matrix4().makeRotationY(ry)); P.push({ k: 'shingle', c, g: q, p: [x, y + h + 0.09, z], t: t + 0.6, d: 0.3, m: 'drop', s: 'knock' }); } else for (const s of [-1, 1]) { const m = box(0.085, 0.12, 0.17); m.applyMatrix4(new THREE.Matrix4().makeRotationY(ry)); P.push({ k: 'ashlar', c: 0xc6bda9, g: m, p: [x - Math.sin(a) * s * 0.075, y + h + 0.05, z + Math.cos(a) * s * 0.075], t: t + 0.4 + (s > 0 ? 0.04 : 0), d: 0.28, m: 'drop' }); } });
+    this.stoneHouse(P, V, c, 0.62, 0.52, -0.5, 1.4, 0.52, 0.38, 0.36); this.stoneHouse(P, V, c, -0.58, 0.58, 0.55, 1.9, 0.44, 0.34, 0.3);
+    // crenellated wall, gate piers and round towers: every course runs round the whole town
+    const G = this.gates(v), N = 32, row0 = Math.floor((y0 - 0.1) * 8.5);
+    this.ring(v, N, 0.33, (a, i, gate) => {
+      const x = Math.cos(a) * R, z = Math.sin(a) * R, y = hy(x, z), ry = -a - Math.PI / 2, h = gate ? 0.8 : 0.52, W = gate ? 0.2 : 0.3, th = gate ? 0.26 : 0.17, col = mix(0xbdb4a0, 0x9d9482, (i * 7 % 5) / 5);
+      P.push({ k: 'ashlar', c: col, g: box(W, h + 0.3, th), p: [x, y + h / 2 - 0.15, z], r: [0, ry, 0], fin: 1 }); this.lay(P, V, { x, y: y - 0.08, z, ry, W, H: h + 0.08, th, c: col, t: 1.2, per: 0.32, row0, span: [i / N * 0.95, (i + 0.9) / N * 0.95] });
+      if (gate) P.push({ k: 'shingle', c, g: cone(0.2, 0.2, 4), p: [x, y + h + 0.09, z], r: [0, ry, 0], t: 4.0 + i * 0.01, d: 0.3, m: 'draw', s: 'knock' }); else for (const s of [-1, 1]) P.push({ k: 'ashlar', c: 0xc6bda9, g: box(0.085, 0.12, 0.17), p: [x - Math.sin(a) * s * 0.075, y + h + 0.05, z + Math.cos(a) * s * 0.075], r: [0, ry, 0], t: 3.35 + (i + (s > 0 ? 0.5 : 0)) * 0.03, d: 0.24, s: s > 0 && i % 2 ? 'stone' : 0 });
+    });
     const T = []; G.forEach((g, i) => { const L = i + 1 < G.length ? G[i + 1] - g : G[0] + TAU - g; if (L > 2.6) T.push(g + L / 3, g + 2 * L / 3); else T.push(g + L / 2); });
-    T.forEach((a, i) => { const x = Math.cos(a) * R, z = Math.sin(a) * R, y = hy(x, z), t = 1.6 + i * 0.3, put = (k, col, g, h, dt, d, m, s) => P.push({ k, c: col, g, p: [x, y + h, z], t: t + dt, d, m, s });
-      put('ashlar', 0xb3aa97, cyl(0.27, 0.31, 0.6, 16), 0.15, 0, 0.45, 'rise', 'thud'); put('ashlar', 0xc2b9a5, cyl(0.25, 0.27, 0.55, 16), 0.7, 0.4, 0.36, 'drop', 'thud'); put('ashlar', 0xd0c7b3, cyl(0.31, 0.26, 0.16, 16), 1.03, 0.75, 0.34, 'drop', 'thud'); put('glass', 0x18242c, box(0.05, 0.16, 0.56), 0.7, 0.9, 0.26, 'pop');
-      put('shingle', mix(c, 0xffffff, 0.04), cone(0.38, 0.56, 16), 1.38, 1.05, 0.38, 'drop', 'knock'); put('metal', 0xf0b93a, ball(0.045, 9), 1.68, 1.35, 0.26, 'pop'); });
-    return P.concat(this.flag(c, 0.2, 0.98, 1.9, 3.7, 0.66));
+    T.forEach((a, i) => { const x = Math.cos(a) * R, z = Math.sin(a) * R, y = hy(x, z), t = 1.35 + i * 0.12, put = (k, col, g, h, dt, d, m, s, more) => P.push({ k, c: col, g, p: [x, y + h, z], t: t + dt, d, m, s, ...more });
+      put('ashlar', 0xb3aa97, cyl(0.27, 0.31, 0.6, 16), 0.15, 0, 0, '', 0, fin); put('ashlar', 0xc2b9a5, cyl(0.25, 0.27, 0.55, 16), 0.7, 0, 0, '', 0, fin); this.layRound(P, V, { x, z, y, lo: -0.08, hi: 0.95, size: h => (h < 0.45 ? lerp(0.31, 0.27, (h + 0.15) / 0.6) : lerp(0.27, 0.25, (h - 0.425) / 0.55)), c: h => (h < 0.42 ? 0xb3aa97 : 0xc2b9a5), t, per: 0.25 });
+      put('ashlar', 0xd0c7b3, cyl(0.31, 0.26, 0.16, 16), 1.03, 2.35, 0.26, 'draw', 'stone'); put('glass', 0x18242c, box(0.05, 0.16, 0.56), 0.7, 2.4, 0.26, 'pop');
+      put('shingle', mix(c, 0xffffff, 0.04), cone(0.38, 0.56, 16), 1.38, 2.6, 0.42, 'draw', 'knock'); put('metal', 0xf0b93a, ball(0.045, 9), 1.68, 3.0, 0.26, 'pop'); });
+    return P.concat(this.flag(c, 0.2, 0.98, 1.9, 4.6, 0.66));
   }
-  flag(c, x, z, h, t, w = 0.5) { return [{ k: 'wood', c: 0x54402c, g: cyl(0.02, 0.03, h, 6), p: [x, h / 2, z], t, d: 0.35, m: 'pop', s: 'knock' }, { k: 'cloth', c, g: finish(new THREE.BoxGeometry(w, w * 0.56, 0.012, 8, 1, 1).translate(w / 2, 0, 0), a => [a, 0]), p: [x + 0.02, h - w * 0.32, z], t: t + 0.25, d: 0.4, m: 'pop' }]; }
-  build(kind, p, at, animate = true, trim = false) {
+  flag(c, x, z, h, t, w = 0.5) { return [{ k: 'wood', c: 0x54402c, g: cyl(0.02, 0.03, h, 6), p: [x, h / 2, z], t, d: 0.35, m: 'draw', s: 'knock' }, { k: 'cloth', c, g: finish(new THREE.BoxGeometry(w, w * 0.56, 0.012, 8, 1, 1).translate(w / 2, 0, 0), a => [a, 0]), p: [x + 0.02, h - w * 0.32, z], t: t + 0.3, d: 0.4, m: 'pop' }]; }
+  /* both programs of the construction material are compiled with the first frame, not in the middle of the first construction */
+  warm() { const o = this.crew(mergeParts([{ k: 'wood', c: 0, b: [0.01, 0.01, 0.01], p: [0, -6, 0], t: 0, d: 1 }], true)); this.scene.add(o.m); }
+  crew(geometry) { const u = { uB: { value: 0 }, uCut: { value: 99 } }, m = new THREE.Mesh(geometry, buildingMaterial(u)); m.customDepthMaterial = DEPTH(u); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return { m, u, free() { m.material.dispose(); m.customDepthMaterial.dispose(); } }; }
+  /* lead: seconds before the work begins. The site is prepared at once, while the camera has hardly moved, so a slow phone does not stutter later */
+  build(kind, p, at, animate = true, trim = false, lead = 0) {
     const road = kind === 'road', V = road ? this.T.edges[at] : this.T.verts[at], g = new THREE.Group(), key = road ? 'e' + at : 'v' + at, y = this.y(V.x, V.z);
     g.position.set(V.x, y, V.z);
     if (road) { const A = this.T.verts[V.a], B = this.T.verts[V.b]; g.rotation.y = -Math.atan2(B.z - A.z, B.x - A.x); if (!trim) for (let i = 1; i < 6; i++) this.shade(lerp(A.x, B.x, i / 6), lerp(A.z, B.z, i / 6), 0.62, 0.2); } else this.shade(V.x, V.z, kind === 'town' ? 1.8 : 1.5, 0.32);
     const parts = road ? this.partsRoad(p, V) : kind === 'hutir' ? this.partsHutir(p, at) : this.partsTown(p, at);
     const old = this.sites[key], drop = o => { o.traverse(m => m.geometry?.dispose()); this.land.remove(o); };
-    if (old) { if (animate) this.anim(0.7, (t, k) => { old.g.scale.y = Math.max(0.01, 1 - k * k); if (Math.random() < 0.6) this.puff(V.x, y + 0.2, V.z, { n: 3, spread: 1.2, v: 1.4, s: 0.6, a: 0.4, life: 1.3 }); }).then(() => drop(old.g)); else drop(old.g); }
+    if (old && !animate) drop(old.g); else if (old) { // the homestead is taken down from the top, tier by tier
+      const m = old.g.children[0], w = this.crew(m.geometry), top = 1.75; old.g.clear(); old.g.add(w.m); this.anim(0.9 + lead, t => { const k = clamp((t - lead) / 0.9); w.u.uCut.value = k ? top * (1 - k) : 99; if (k && Math.random() < 0.7) this.puff(V.x, y + top * (1 - k) * 0.7, V.z, { n: 3, spread: 1.1, v: 1.2, s: 0.5, a: 0.35, life: 1.2 }); }).then(() => { drop(old.g); w.free(); });
+    }
     this.land.add(g); const site = this.sites[key] = { g, kind, p }; this.aot.needsUpdate = true;
     if (!road && animate) V.e.forEach(e => { const q = this.sites['e' + e]; if (q) this.build('road', q.p, e, false, true); }); // roads pull back to the gates
     const seal = () => {
-      const keep = parts.filter(q => !q.off).map(q => { const o = q.o || this.mesh(q); o.position.set(...q.p); o.rotation.set(...(q.r || [0, 0, 0])); o.scale.set(1, 1, 1); return o; });
-      g.clear(); const m = new THREE.Mesh(mergeMeshes(keep), this.bm); m.castShadow = m.receiveShadow = true; g.add(m); parts.forEach(q => q.g.dispose());
+      const m = new THREE.Mesh(mergeParts(parts.filter(q => !q.tmp)), this.bm); m.castShadow = m.receiveShadow = true; g.clear(); g.add(m); parts.forEach(q => q.g?.dispose());
       this.smoke = this.smoke.filter(s => s.key !== key); if (!road) { const s = kind === 'town' ? [0.75, 1.0, 0.38] : [0.07, 1.4, -0.45]; this.smoke.push({ x: V.x + s[0], y: y + s[1], z: V.z + s[2], t: Math.random(), c: 0xd9d6d0, key }); }
       this.dirty = 2;
     };
     if (!animate) { seal(); return Promise.resolve(); }
-    parts.forEach(q => { q.o = this.mesh(q); q.o.visible = false; g.add(q.o); });
-    const end = Math.max(...parts.map(q => Math.max(q.t + q.d, q.off ? q.off + 0.35 : 0))), bnc = t => (t < 0.62 ? (t / 0.62) ** 2 : t < 0.86 ? 1 - 0.09 * (1 - ((t - 0.74) / 0.12) ** 2) : 1 - 0.025 * (1 - ((t - 0.93) / 0.07) ** 2)), el = t => (t >= 1 ? 1 : 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2);
-    this.puff(V.x, y + 0.1, V.z, { n: road ? 8 : 18, spread: road ? 1 : 0.8, v: 1, s: 0.5, a: 0.35, life: 1.1 });
-    return this.anim(end, tt => {
-      this.dirty = 2;
-      for (const q of parts) {
-        const o = q.o; if (q.off && tt > q.off) { const k = clamp((tt - q.off) / 0.35); o.scale.setScalar(Math.max(0.001, 1 - k)); o.position.y = q.p[1] + k * 0.5; if (k >= 1) o.visible = false; continue; }
-        if (q.done || tt < q.t) continue; const k = clamp((tt - q.t) / q.d); o.visible = true; o.position.set(...q.p); if (q.r) o.rotation.set(...q.r);
-        if (q.m === 'drop') { o.position.y += (1 - bnc(k)) * 1.8; o.rotation.z += (1 - Math.min(1, k * 1.7)) * 0.2; }
-        else if (q.m === 'post') { o.position.y += (1 - bnc(k)) * 1.1; }
-        else if (q.m === 'plank') { o.position.y += (1 - bnc(k)) * 1.7; o.rotation.x = (1 - Math.min(1, k * 1.6)) * 1.1; o.rotation.y += (1 - Math.min(1, k * 1.6)) * 0.7; }
-        else if (q.m === 'lay') { o.position.y += (1 - bnc(k)) * 1.2; }
-        else if (q.m === 'rise') { const s = Math.max(0.001, 1 - (1 - k) ** 3); o.scale.y = s; o.geometry.boundingBox || o.geometry.computeBoundingBox(); o.position.y = q.p[1] + o.geometry.boundingBox.min.y * (1 - s); }
-        else o.scale.setScalar(Math.max(0.001, el(k)));
-        if (k > 0.6 && !q.hit) { q.hit = 1; if (q.s) Sound.play(q.s); if (q.m !== 'pop' || Math.random() < 0.3) { _v.set(...q.p).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y); this.puff(V.x + _v.x, y + Math.max(0.08, q.m === 'drop' ? q.p[1] - 0.05 : 0.08), V.z + _v.z, { n: q.m === 'rise' ? 7 : 2, s: 0.24, a: 0.32, v: 0.9, spread: q.m === 'rise' ? 0.6 : 0.2 }); if (q.k === 'wood' && Math.random() < 0.5) this.puff(V.x + _v.x, y + q.p[1] + 0.05, V.z + _v.z, { n: 2, s: 0.07, a: 1, c: 0xc79a62, v: 1.6, vy: 1.7, g: 5, gr: 0, life: 0.7 }); } }
-        if (k >= 1) q.done = true;
+    const work = parts.filter(q => !q.fin), crew = this.crew(mergeParts(work, true)), end = Math.max(...work.map(q => Math.max(q.t + q.d, q.off ? q.off + 0.3 : 0))); g.add(crew.m);
+    const news = work.filter(q => q.s || q.f).map(q => ({ t: q.t + q.d * 0.7, s: q.s, f: q.f, k: q.k, p: q.v || q.p, big: q.m === 'draw' })).sort((a, b) => a.t - b.t); let n = 0, heard = -1, lit = -1;
+    return this.anim(end + lead, now => {
+      const tt = now - lead; if (tt < 0) return; if (heard < 0) { heard = 0; this.puff(V.x, y + 0.1, V.z, { n: road ? 8 : 18, spread: road ? 1 : 0.8, v: 1, s: 0.5, a: 0.35, life: 1.1 }); }
+      crew.u.uB.value = tt; if (tt - lit > 0.07) { lit = tt; this.dirty = Math.max(this.dirty, 1); } // shadows follow about 15 times a second
+      for (; n < news.length && news[n].t <= tt; n++) {
+        const q = news[n]; if (q.s && tt - heard > 0.06) { heard = tt; Sound.play(q.s); }
+        _v.set(...q.p).applyAxisAngle(_s.set(0, 1, 0), g.rotation.y); const X = V.x + _v.x, Y = y + q.p[1], Z = V.z + _v.z;
+        if (q.f || q.big) this.puff(X, Y, Z, { n: q.big ? 3 : 1, s: 0.18, a: 0.3, v: 0.6, spread: q.big ? 0.4 : 0.08, life: 0.9 }); if (q.k === 'wood' && Math.random() < 0.35) this.puff(X, Y + 0.05, Z, { n: 2, s: 0.06, a: 1, c: 0xc79a62, v: 1.2, vy: 1.3, g: 5, gr: 0, life: 0.6 });
       }
-    }).then(() => { if (this.sites[key] !== site) return; seal(); this.puff(V.x, y + 0.4, V.z, { n: 14, spread: 0.6, v: 2.2, vy: 2.2, g: 3.2, s: 0.13, gr: 0.2, a: 1, c: PLAYER[p].hex, life: 1 }); Sound.play('done'); });
+    }).then(() => { crew.m.geometry.dispose(); crew.free(); if (this.sites[key] !== site) return; seal(); this.puff(V.x, y + 0.4, V.z, { n: 14, spread: 0.6, v: 2.2, vy: 2.2, g: 3.2, s: 0.13, gr: 0.2, a: 1, c: PLAYER[p].hex, life: 1 }); Sound.play('done'); });
   }
   anim(dur, fn) { return new Promise(res => this.anims.add({ t: 0, dur, fn, res })); }
 
@@ -728,17 +807,18 @@ class World {
   homeView() { const [ex, ez] = this.ext, a = this.cam.aspect, t = Math.tan(this.cam.fov * Math.PI / 360), W = ex - 3.7, H = ez - 4, free = clamp(1 - (this.pad[0] + this.pad[1]) / innerHeight, 0.4, 1), d = Math.max(W / (t * a), H * 0.8 / (t * free)) + 3; return { t: new THREE.Vector3(0, 0, 0.6), d: Math.min(d, 128), p: a < 0.8 ? 0.62 : 0.8, a: 0 }; }
   fit(now) { if (!this.T) return; const v = this.homeView(); if (now) { this.fly = null; this.o.target.copy(v.t); this.cam.position.set(Math.sin(v.a) * Math.sin(v.p), Math.cos(v.p), Math.cos(v.a) * Math.sin(v.p)).multiplyScalar(v.d).add(v.t); this.o.update(); } else this.flyTo(v.t, v.d, v.p, 0, 1.1); }
   flyTo(t, d, p, a, dur = 0.9) { const o = this.o, s = new THREE.Spherical().setFromVector3(this.cam.position.clone().sub(o.target)); this.fly = { k: 0, dur, t0: o.target.clone(), t1: t.clone(), d0: s.radius, d1: d ?? s.radius, p0: s.phi, p1: p ?? s.phi, a0: s.theta, a1: a ?? s.theta }; }
-  watch(x, z) { // the camera moves in on a construction site, then returns
+  watch(x, z, kind) { // the camera moves in on a construction site, then returns
     if (!this.follow) return; if (!this.homeSave) { const s = new THREE.Spherical().setFromVector3(this.cam.position.clone().sub(this.o.target)); this.homeSave = { t: this.o.target.clone(), d: s.radius, p: s.phi, a: s.theta }; }
     let best = this.homeSave.a, bc = 1e9; // pick an angle not blocked by forest, towers or mills
     for (let k = -5; k <= 5; k++) { const a = this.homeSave.a + k * 0.3, sx = Math.sin(a), cz = Math.cos(a); let c = Math.abs(k) * 0.28; for (let d = 0.8; d < 4.6; d += 0.5) { const X = x + sx * d, Z = z + cz * d, t = this.tileAt(X + this.T.ox, Z + this.T.oz); if (t >= 0 && this.G.tiles[t].land === 0) c += d < 3.4 ? 1 : 0.45; for (const m of this.mills) if (Math.hypot(m[0] - X, m[1] - Z) < 1) c += 0.8; } for (const t in this.sites) { const q = this.sites[t].g.position, D = (q.x - x) * sx + (q.z - z) * cz; if (this.sites[t].kind !== 'road' && D > 0.5 && D < 5 && Math.abs((q.x - x) * cz - (q.z - z) * sx) < 1.3) c += 0.8; } if (c < bc) { bc = c; best = a; } }
-    this.flyTo(new THREE.Vector3(x, 0.8, z), Math.min(this.homeSave.d, this.cam.aspect < 0.8 ? 25 : 18), 0.92, best, 1.0);
+    this.flyTo(new THREE.Vector3(x, 0.8, z), Math.min(this.homeSave.d, (this.cam.aspect < 0.8 ? 15 : 10.5) * (kind === 'road' ? 1.2 : 1)), 0.95, best, 1.0);
   }
   unwatch() { const h = this.homeSave; this.homeSave = null; if (h && this.follow) this.flyTo(h.t, h.d, h.p, h.a, 1.0); }
 
   /* ── frame ── */
   frame(dt) {
-    dt = Math.min(dt, 0.05); this.time += dt; U.t.value = this.time;
+    dt = Math.min(dt, 0.1); this.time += dt; // slow devices show fewer frames, not a slower game
+    U.t.value = this.time;
     for (const a of [...this.anims]) { a.t += dt * this.speed; const k = Math.min(1, a.t / a.dur); a.fn(Math.min(a.t, a.dur), k); if (k >= 1) { this.anims.delete(a); a.res(); } }
     if (this.off && Math.abs(this.offT[1] - this.off[1]) > 0.5) { this.off[1] += (this.offT[1] - this.off[1]) * Math.min(1, dt * 5); this.shift(); }
     if (this.fly) { const f = this.fly; f.k = Math.min(1, f.k + dt / f.dur); const s = smooth(0, 1, f.k); this.o.target.lerpVectors(f.t0, f.t1, s); _v.setFromSphericalCoords(lerp(f.d0, f.d1, s), lerp(f.p0, f.p1, s), lerp(f.a0, f.a1, s)); this.cam.position.copy(this.o.target).add(_v); if (f.k >= 1) this.fly = null; }

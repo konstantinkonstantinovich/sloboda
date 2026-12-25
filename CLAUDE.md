@@ -57,13 +57,15 @@ Player names are typed by people: put them into HTML only through `esc()`.
 - `G.look` seeds the scenery. The real `G.seed` stays on the server because it would reveal the dice.
 - Everything from the network is untrusted: `Rules.act` must reject malformed values before changing the state.
 - A `Fail` carries a message for the player; any other error is a bug and is logged.
-- The computer waits for `showTime(events)`, so update `SHOW` when animations get longer or shorter.
+- The computer waits for `showTime(events)`, so update `SHOW` and `SHOW_BUILD` when animations get longer or shorter.
 
 ### Scene (`scene.js`)
 
 - Units: the hex side is `S = 4`, the water level is `y = 0`, flat land lies at about `0.5`.
-- A building is a list of parts `{ k, c, g, p, r, t, d, m, s, off }`: surface kind, colour, geometry, position, rotation, start time, duration, motion, sound, removal time. Motions: `drop`, `post`, `rise`, `pop`, `plank`, `lay`. After the animation the parts merge into one mesh, which keeps frames cheap.
-- All buildings share one material, `buildingMaterial()`. The `kind` attribute (the `KIND` table) selects the surface: add a new kind to both the table and the shader.
+- A building is a list of parts for `mergeParts()`: `k` surface kind, `c` colour, `g` geometry (or `b`, the size of a plain block), `p` place, `r` turn, `t` start time, `d` duration, `m` motion, `s` sound, `f` a puff of dust, `off` removal time. Motions: none (lowered into place by `l`), `pop` (swells), `draw` (drawn out along `a`, upwards by default). Parts never turn while they move.
+- `tmp` parts are seen only during construction (bricks, blocks, scaffolding), `fin` parts only in the finished house (the solid walls behind them). `lay()` and `layRound()` cut a wall into blocks along the joints of the `ashlar` shader, so the swap at the end cannot be seen. Keep `ROW` and `COL` there equal to the numbers in the shader.
+- A construction site is one mesh and one draw call: the motion is computed in the vertex shader (`PLACE`) from the attributes `ba`, `bp`, `bx` and the time `uB`. Do not animate parts as separate objects, phones cannot keep up.
+- All finished buildings share one material, `buildingMaterial()`; a site under construction gets its own copy with the `BUILD` define. The `kind` attribute (the `KIND` table) selects the surface: add a new kind to both the table and the shader.
 - Pass building geometry through `finish()` or the ready-made `box`, `cyl`, `cone`, `hip` and `limb`. Otherwise the attributes will not merge.
 - Shadows update only while `this.dirty > 0`. When something moves, set `this.dirty = 2`.
 - Animate with `this.anim(duration, fn)`, which respects `this.speed`. Do not use `setTimeout` for motion.
