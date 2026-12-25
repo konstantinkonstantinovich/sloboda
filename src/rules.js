@@ -426,9 +426,9 @@ const Rules = (() => {
     return { t: 'end' };
   }
   /* whether the computer accepts: give is what it receives, get is what it hands over */
-  function wouldAccept(G, q, give, get) {
+  function wouldAccept(G, q, give, get, from = G.cur) {
     const Q = G.players[q]; if (!get.every((n, i) => Q.res[i] >= n)) return false;
-    if (score(G, G.cur, true) >= G.goal - 2) return false;
+    if (score(G, from, true) >= G.goal - 2) return false; // nobody helps a player about to win
     const c = COST[target(G, q)], w = i => (Q.res[i] < c[i] ? 2.2 : 1) + (income(G, q)[i] ? 0 : 0.5);
     const loss = i => (Q.res[i] - get[i] < c[i] ? 2.2 : 0.8);
     return give.reduce((s, n, i) => s + n * w(i), 0) > get.reduce((s, n, i) => s + n * loss(i), 0) + 0.15;

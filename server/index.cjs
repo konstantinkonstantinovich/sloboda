@@ -35,9 +35,9 @@ function limiter(max, ms) {
   hit.sweep = () => { const now = Date.now(); seen.forEach((s, who) => { if (s.end < now) seen.delete(who); }); }; return hit;
 }
 
-function createServer({ pace = 1, dataDir = '', publicUrl = '', privateRooms = false, trustProxy = false, maxRooms = 40, limits = true } = {}) {
+function createServer({ pace = 1, second = 1000, dataDir = '', publicUrl = '', privateRooms = false, trustProxy = false, maxRooms = 40, limits = true } = {}) {
   const rooms = new Map(), store = dataDir ? new Store(dataDir) : null, started = Date.now();
-  const options = code => ({ pace, onChange: r => store?.save(r), onEmpty: () => drop(code) });
+  const options = code => ({ pace, second, onChange: r => store?.save(r), onEmpty: () => drop(code) });
   const drop = code => { rooms.delete(code); store?.remove(code); };
   store?.load().forEach(d => { try { rooms.set(d.code, Room.from(d, options(d.code))); } catch (e) { console.error('Could not restore room', d.code + ':', e.message); } });
   const newCode = () => { for (;;) { const c = Array.from({ length: privateRooms ? 6 : 4 }, () => CODE_LETTERS[crypto.randomInt(CODE_LETTERS.length)]).join(''); if (!rooms.has(c)) return c; } };
@@ -45,7 +45,7 @@ function createServer({ pace = 1, dataDir = '', publicUrl = '', privateRooms = f
   const busy = limiter(600, 60e3), search = limiter(60, 60e3), create = limiter(20, 600e3);
   const address = req => (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
   const allow = (rule, req) => { if (limits && !rule(address(req))) throw new Fail('Забагато запитів, зачекайте хвилину', 429); };
-  const about = r => ({ code: r.code, host: r.seats[r.host]?.name, map: r.map, goal: r.goal, taken: r.seats.filter(Boolean).length }), open = r => !r.G && r.seats.includes(null);
+  const about = r => ({ code: r.code, host: r.seats[r.host]?.name, map: r.map, goal: r.goal, time: r.time, taken: r.seats.filter(Boolean).length }), open = r => !r.G && r.seats.includes(null);
   const foreign = req => { try { return new URL(req.headers.origin).host !== req.headers.host; } catch { return true; } };
   const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   const read = req => new Promise((ok, no) => {
@@ -79,7 +79,7 @@ function createServer({ pace = 1, dataDir = '', publicUrl = '', privateRooms = f
     const body = await read(req);
     if (url.pathname === '/api/rooms') {
       allow(create, req); if (rooms.size >= maxRooms) throw new Fail('Забагато кімнат, спробуйте пізніше');
-      const code = newCode(), room = new Room(code, { ...options(code), map: body.map, goal: body.goal }); rooms.set(code, room); return json(res, 200, room.join(body.name));
+      const code = newCode(), room = new Room(code, { ...options(code), map: body.map, goal: body.goal, time: body.time }); rooms.set(code, room); return json(res, 200, room.join(body.name));
     }
     if (parts[1] === 'rooms' && parts[3] === 'join') { allow(search, req); return json(res, 200, roomOf(parts[2]).join(body.name)); }
     if (parts[1] === 'rooms' && parts[3] === 'do') { const room = roomOf(parts[2]), i = room.find(body.token); if (i < 0) return json(res, 403, { error: 'Вашого місця в кімнаті вже немає' }); room.do(i, body); return json(res, 200, { ok: true }); }
@@ -91,7 +91,7 @@ function createServer({ pace = 1, dataDir = '', publicUrl = '', privateRooms = f
   }));
   const sweep = setInterval(() => { rooms.forEach((r, code) => { if (!r.seats.some(s => s?.links?.size) && Date.now() - r.touched > (r.G ? GAME_IDLE : LOBBY_IDLE)) { r.close(); drop(code); } }); [busy, search, create].forEach(l => l.sweep()); }, 60e3); sweep.unref();
   /* saves everything and lets go of the players: their browsers reconnect to the next server by themselves */
-  server.stop = () => { clearInterval(sweep); rooms.forEach(r => { clearTimeout(r.timer); r.seats.forEach(s => clearTimeout(s?.away)); store?.write(r); }); return new Promise(ok => { server.close(ok); server.closeAllConnections(); }); };
+  server.stop = () => { clearInterval(sweep); rooms.forEach(r => { r.sleep(); store?.write(r); }); return new Promise(ok => { server.close(ok); server.closeAllConnections(); }); };
   server.rooms = rooms; return server;
 }
 

@@ -2,6 +2,20 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0-beta.3] - 2026-12-25
+
+### Added
+
+- Turn timer for network games: none, 60, 90 or 120 seconds, chosen before the room is created and changeable in the lobby. Everyone sees the countdown. When it ends, the game does only what the rules demand and passes the turn, so a missing player no longer stops the others.
+- Any player may offer a trade to the one whose turn it is, once per turn.
+- The page reloads itself when the server has been updated.
+
+### Changed
+
+- Trade offers appear as cards next to the board instead of a window over it, and several can be open at once.
+- An offer expires after 30 seconds, and the active player can make three per turn. With the timer on, every offer adds 15 seconds to the turn, 45 at most.
+- The cost of a building has one icon per unit: in colour for what the player has, grey for what is missing.
+
 ## [1.3.0-beta.2] - 2026-12-25
 
 ### Changed

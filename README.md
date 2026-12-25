@@ -31,6 +31,8 @@ One computer runs the game server, the others only need a browser.
 
 If a device cannot connect, allow incoming connections for Node.js in the firewall of the host computer and check that both devices use the same Wi-Fi; guest networks often isolate devices from each other. Use another port with `PORT=9000 npm start`.
 
+Before creating a room the host picks the time for a turn: none, 60, 90 or 120 seconds. When it runs out, the game finishes the turn itself without building or spending anything, so nobody waits for a player who has left.
+
 A player who reloads the page or loses the connection returns to the same seat. The room host can let the computer play for someone who is away. Rooms live in the server's memory, so stopping the server ends the games; set `DATA_DIR=./data` to keep them on disk.
 
 The server runs the rules and sends each player only their own resources and cards. Started with `npm start` it is meant for a trusted home network: the traffic is not encrypted, so do not expose it to the internet.
@@ -69,7 +71,7 @@ Two awards are worth 2 glory each: the longest road (at least 5 segments in a ro
 
 **The Pecheneg.** A player who rolls 7 while holding more than 7 resources gives up half of them; the others lose nothing. The same player then drives the Pecheneg to another land and takes one resource from one of its neighbours. A Guardsman card moves him in the same way without any loss. An occupied land yields nothing until he is driven off.
 
-**Trading.** The storehouse swaps 4 identical resources for 1 of your choice. A homestead next to a fair lowers the rate to 3:1 or 2:1. Trades between players are open to any agreement.
+**Trading.** The storehouse swaps 4 identical resources for 1 of your choice. A homestead next to a fair lowers the rate to 3:1 or 2:1. Trades between players are open to any agreement, but one side is always the player whose turn it is. Over the network that player can make three offers per turn to everyone, and each of the others one offer to that player; an offer expires after 30 seconds.
 
 **Cards.** Guardsman (*Дружинник*), Working Bee (*Толока*), Chumak Wagon (*Чумацький віз*), Carolling (*Щедрування*), Kobzar's Song (*Пісня кобзаря*).
 
@@ -114,7 +116,7 @@ npm test        # rules, balance, 300 automated games and the server
 | `src/net.js` | the browser side of network play |
 | `src/ui.js` | menu, panels, dialogs, turn flow, saving |
 | `src/head.html` | markup and styles |
-| `server/room.cjs` | rooms, seats, trade offers, computer moves |
+| `server/room.cjs` | rooms, seats, trade offers, the turn timer, computer moves |
 | `server/index.cjs` | HTTP server without dependencies |
 | `server/store.cjs` | rooms saved to disk |
 | `Dockerfile`, `compose.yml` | the image and a single container |

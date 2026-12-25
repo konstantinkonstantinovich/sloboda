@@ -48,6 +48,8 @@ Player names are typed by people: put them into HTML only through `esc()`.
 ### Game server (`server/`)
 
 - `room.cjs` owns the real state; `index.cjs` is plain HTTP with server-sent events; `store.cjs` keeps rooms on disk. No dependencies.
+- Offers and the turn clock ("the table" in `room.cjs`) belong to the server only; `rules.js` knows nothing about time. Clients get them in every `game`, `act` and `table` message as time left, never as a date, because clocks of devices differ. A clock stands still while moves are being shown (`SHOW` times) and while nobody is connected.
+- When the time is up, `timeUp()` rolls, discards, raids or settles through `Rules.bot` and ends the turn. It must never build or buy.
 - What must survive a restart goes into `Room.toJSON()` and `Room.from()`. Call `this.changed()` after every change of a room.
 - Exactly one process may own the rooms: keep `replicas: 1` and `order: stop-first` in `deploy/stack.yml`.
 - `SIGTERM` saves every room and closes the connections; the browsers reconnect by themselves.

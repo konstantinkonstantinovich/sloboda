@@ -188,6 +188,8 @@ const Sound = {
     if (k === 'done') [392, 494, 587].forEach((f, i) => tone(f, f * 0.995, 0.5, 0.06, 'triangle', i * 0.07));
     if (k === 'win') [392, 494, 587, 784, 988].forEach((f, i) => tone(f, f * 0.995, 0.9, 0.08, 'triangle', i * 0.13));
     if (k === 'turn') tone(523, 520, 0.25, 0.05, 'triangle');
+    if (k === 'offer') { tone(659, 655, 0.16, 0.05, 'triangle'); tone(784, 780, 0.22, 0.05, 'triangle', 0.12); }
+    if (k === 'tick') tone(1150, 900, 0.05, 0.05, 'triangle');
   },
 };
 

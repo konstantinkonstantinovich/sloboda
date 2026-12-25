@@ -24,7 +24,7 @@ class Link {
     s.onerror = async () => {
       if (this.dead) return; if (this.up) { this.up = false; this.on({ t: 'down' }); }
       if (s.readyState !== 2) return; // the browser reconnects by itself
-      const r = await Link.call(`rooms/${this.code}/do`, { token: this.token, op: 'cancel' }); // is the seat still ours?
+      const r = await Link.call(`rooms/${this.code}/do`, { token: this.token, op: 'ping' }); // is the seat still ours?
       if (r.error && !/зв’язку/.test(r.error)) this.on({ t: 'closed', why: r.error }); else setTimeout(() => this.open(), 1500);
     };
   }

@@ -20,7 +20,7 @@ async function player(api, seat) {
   const me = { ...seat, seen: [], wait: [] }, stop = new AbortController();
   const res = await fetch(`${api.base}/api/rooms/${seat.code}/live?token=${seat.token}`, { signal: stop.signal }); assert.equal(res.status, 200);
   me.do = (op, data) => api.post(`/api/rooms/${seat.code}/do`, { ...data, token: seat.token, op }); me.leave = () => stop.abort();
-  const take = m => { me.seen.push(m); if (m.t === 'lobby') { me.room = m; me.G = null; } if (m.G) { me.G = m.G; me.seq = m.seq; if (m.t === 'game') me.me = m.me; } if (m.t === 'offer') me.offer = m.offer; me.wait = me.wait.filter(w => !(w.ok(me) && (w.go(), true))); };
+  const take = m => { me.seen.push(m); if (m.t === 'lobby') { me.room = m; me.G = null; } if (m.G) { me.G = m.G; me.seq = m.seq; if (m.t === 'game') me.me = m.me; } if (m.table) me.table = m.table; if (m.t === 'note') me.note = m.text; me.wait = me.wait.filter(w => !(w.ok(me) && (w.go(), true))); };
   (async () => { let buf = ''; const dec = new TextDecoder(); try { for await (const part of res.body) { buf += dec.decode(part, { stream: true }); let k; while ((k = buf.indexOf('\n\n')) >= 0) { const line = buf.slice(0, k); buf = buf.slice(k + 2); if (line.startsWith('data: ')) take(JSON.parse(line.slice(6))); } } } catch {} })();
   me.until = (ok, what) => (ok(me) ? Promise.resolve() : new Promise((go, no) => { const t = setTimeout(() => no(new Error('timed out: ' + what)), 5000); me.wait.push({ ok, go: () => { clearTimeout(t); go(); } }); }));
   await me.until(() => me.seen.length > 0, 'first message'); return me;
@@ -29,6 +29,8 @@ const table = async (api, map = 'pidkova', goal = 8) => {
   const a = await player(api, await api.post('/api/rooms', { name: 'Ann', map, goal })), b = await player(api, await api.post(`/api/rooms/${a.code}/join`, { name: 'Bob' }));
   await a.until(m => m.room.seats[1], 'second player'); return [a, b];
 };
+
+const folder = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sloboda-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 
 test('lobby: seats, host rights and the room list', async t => {
   const api = await start(t), [a, b] = await table(api);
@@ -72,13 +74,94 @@ test('only the active player acts, malformed actions change nothing', async t =>
   assert.equal((await api.post('/api/rooms', { name: 'Eve' }, { origin: 'http://evil.example' })).status, 403);
 });
 
+/* a game in the middle of the first player's turn, with known hands */
+const dealt = async (t, hands, options = {}, bots = 0) => {
+  const { time = 0, ...rest } = options, api = await start(t, rest), [a, b] = await table(api); if (hands.length > 2 + bots) assert.fail('too many hands'); for (let i = 0; i < bots; i++) await a.do('bot', { seat: 2 + i, on: true });
+  await a.do('setup', { time }); await a.do('start'); await b.until(m => m.G, 'game'); await a.until(m => m.G, 'game'); const room = api.server.rooms.get(a.code);
+  Object.assign(room.G, { phase: 'main', cur: 0, turn: 3, step: 9 }); hands.forEach((h, i) => { room.G.players[i].res = h; }); room.tend(); return { api, a, b, room };
+};
+const ok = async r => assert.equal((await r).error, undefined), refused = async (r, why) => assert.match((await r).error || 'accepted', why);
+
 test('a trade needs the consent of the other player', async t => {
-  const api = await start(t), [a, b] = await table(api); await a.do('start'); await b.until(m => m.G, 'game'); const G = api.server.rooms.get(a.code).G;
-  Object.assign(G, { phase: 'main', cur: 0, turn: 3 }); G.players[0].res = [2, 0, 0, 0, 0]; G.players[1].res = [0, 1, 0, 0, 0];
-  const deal = { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }, trade = { action: { t: 'trade', with: 1, ...deal } };
-  assert.match((await a.do('act', trade)).error, /не погодився/); assert.equal((await a.do('offer', deal)).error, undefined); await b.until(m => m.offer, 'the offer');
-  assert.match((await a.do('act', trade)).error, /не погодився/); await b.do('answer', { yes: true }); await a.until(m => m.offer?.answers[1] === true, 'consent');
-  assert.equal((await a.do('act', trade)).error, undefined); await b.until(m => m.G.players[1].res[0] === 1, 'the trade'); assert.equal(b.G.players[0].res[0], 2);
+  const { a, b } = await dealt(t, [[2, 0, 0, 0, 0], [0, 1, 0, 0, 0]]), deal = { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }, trade = { action: { t: 'trade', with: 1, ...deal } };
+  await refused(a.do('act', trade), /не погодився/); await ok(a.do('offer', deal)); await b.until(m => m.table.offers.length, 'the offer');
+  await refused(a.do('act', trade), /не погодився/); await refused(b.do('answer', { id: 99, yes: true }), /вже немає/); await ok(b.do('answer', { id: b.table.offers[0].id, yes: true })); await a.until(m => m.table.offers[0]?.answers[1] === true, 'consent');
+  await refused(a.do('act', { action: { ...trade.action, give: [2, 0, 0, 0, 0] } }), /не погодився/);
+  await ok(a.do('act', trade)); await b.until(m => m.G.players[1].res[0] === 1, 'the trade'); assert.equal(b.G.players[0].res[0], 2); assert.equal(b.table.offers.length, 0);
+});
+
+test('anyone may offer a trade to the active player, and nobody else hears it', async t => {
+  const { a, b, room } = await dealt(t, [[2, 0, 0, 0, 0], [0, 3, 0, 0, 0]]);
+  const deal = { give: [0, 1, 0, 0, 0], get: [2, 0, 0, 0, 0] }; await ok(b.do('offer', deal)); await a.until(m => m.table.offers.length, 'the offer'); assert.equal(a.table.offers[0].to, 0);
+  assert.deepEqual(room.table(2).offers, [], 'a third player does not see the offer');
+  await refused(b.do('answer', { id: a.table.offers[0].id, yes: true }), /вже немає/); await refused(b.do('offer', deal), /лише одну/);
+  await ok(a.do('answer', { id: a.table.offers[0].id, yes: true })); await b.until(m => m.G.players[1].res[0] === 2, 'the trade'); assert.deepEqual(b.G.players[1].res, [2, 2, 0, 0, 0]); assert.deepEqual(room.G.players[0].res, [0, 1, 0, 0, 0]);
+  assert.equal(b.table.offers.length, 0);
+});
+
+test('a refused offer disappears, an offer that cannot be paid is not accepted', async t => {
+  const { a, b, room } = await dealt(t, [[0, 0, 0, 0, 1], [0, 3, 0, 0, 0]]); await ok(b.do('offer', { give: [0, 1, 0, 0, 0], get: [1, 0, 0, 0, 0] })); await a.until(m => m.table.offers.length, 'the offer');
+  const id = a.table.offers[0].id; await refused(a.do('answer', { id, yes: true }), /бракує/); await ok(a.do('answer', { id, yes: false })); await b.until(m => /відмовляється/.test(m.note), 'the refusal'); assert.equal(room.offers.length, 0);
+  await refused(b.do('offer', { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }), /неможлива/); await refused(a.do('offer', { give: [0, 0, 0, 0, 1], get: [0, 0, 0, 0, 1] }), /неможлива/);
+});
+
+test('three offers per turn, a new one replaces the old, the next turn starts anew', async t => {
+  const { a, b, room } = await dealt(t, [[5, 0, 0, 0, 0], [0, 3, 0, 0, 0]]);
+  for (let n = 1; n <= 3; n++) { await ok(a.do('offer', { give: [n, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] })); assert.equal(room.offers.length, 1); assert.equal(room.offers[0].give[0], n); }
+  await refused(a.do('offer', { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }), /не більше 3/); await ok(a.do('act', { action: { t: 'end' } })); assert.equal(room.offers.length, 0); assert.deepEqual(room.made, {});
+  await refused(a.do('offer', { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }), /кубики/); await b.until(m => m.G.cur === 1, 'the next turn');
+});
+
+test('an offer lives for thirty seconds, with or without the turn timer', async t => {
+  const { a, b, room } = await dealt(t, [[5, 0, 0, 0, 0], [0, 3, 0, 0, 0]], { second: 5 }); await ok(a.do('offer', { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] })); await b.until(m => m.table.offers.length, 'the offer');
+  const from = Date.now(); assert.ok(b.table.offers[0].left <= 150 && b.table.offers[0].left > 60); await a.until(m => /Час пропозиції/.test(m.note), 'the end of the offer'); assert.ok(Date.now() - from < 600); assert.equal(room.offers.length, 0); assert.equal(room.clock, null); assert.equal(room.G.cur, 0);
+});
+
+test('an offer disappears when its owner has spent the resources', async t => {
+  const { a, b, room } = await dealt(t, [[4, 0, 0, 0, 0], [0, 3, 0, 0, 0]]); await ok(a.do('offer', { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] })); await b.until(m => m.table.offers.length, 'the offer');
+  const r = R.rates(room.G, 0)[0]; room.G.players[0].res = [r, 0, 0, 0, 0]; await ok(a.do('act', { action: { t: 'bank', give: 0, get: 2 } })); await a.until(m => /бракує/.test(m.note), 'the note'); assert.equal(room.offers.length, 0);
+});
+
+test('computer players answer offers at once', async t => {
+  const { a, b, room } = await dealt(t, [[0, 0, 0, 0, 5], [0, 5, 0, 0, 0], [2, 2, 2, 2, 2]], { pace: 1e6 }, 1);
+  await ok(a.do('offer', { give: [0, 0, 0, 0, 3], get: [1, 0, 0, 0, 0] })); assert.equal(typeof room.offers[0].answers[2], 'boolean');
+  Object.assign(room.G, { cur: 2, turn: 5 }); room.tend(); await ok(b.do('offer', { give: [0, 5, 0, 0, 0], get: [1, 0, 0, 0, 0] })); assert.equal(room.offers.length, 0, 'no waiting for a computer');
+  assert.equal(room.G.players[1].res[0], 1, 'a generous offer is accepted');
+});
+
+test('the host chooses the time for a turn before the game', async t => {
+  const api = await start(t), a = await player(api, await api.post('/api/rooms', { name: 'Ann', time: 60 })), b = await player(api, await api.post(`/api/rooms/${a.code}/join`, { name: 'Bob' })); assert.equal(b.room.time, 60);
+  await refused(b.do('setup', { time: 0 }), /господар/); await ok(a.do('setup', { time: 45 })); assert.equal(api.server.rooms.get(a.code).time, 60, 'only the offered values'); await ok(a.do('setup', { time: 120 })); await b.until(m => m.room.time === 120, 'new time');
+  assert.equal((await (await fetch(api.base + '/api/rooms')).json()).rooms[0].time, 120); await ok(a.do('start')); await b.until(m => m.G, 'game'); assert.equal(b.table.clock.total, 120000); assert.equal(b.table.clock.p, 0); await refused(a.do('setup', { time: 0 }), /вже почалася/);
+});
+
+test('an offer prolongs the turn, up to 45 seconds in all', async t => {
+  const { a, b, room } = await dealt(t, [[5, 0, 0, 0, 0], [0, 3, 0, 0, 0]], { time: 60 }), left = () => Math.round(room.left() / 1000);
+  assert.equal(left(), 60); await ok(b.do('offer', { give: [0, 1, 0, 0, 0], get: [1, 0, 0, 0, 0] })); assert.equal(left(), 75);
+  for (const [n, sum] of [[1, 90], [2, 105], [3, 105]]) { await ok(a.do('offer', { give: [n, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] })); assert.equal(left(), sum); }
+  await ok(a.do('act', { action: { t: 'end' } })); assert.equal(left(), 60, 'the next turn has a clock of its own'); assert.equal(room.table(0).clock.p, 1);
+});
+
+test('when the time is up the game finishes the turn and spends nothing', async t => {
+  const { a, b, room } = await dealt(t, [[5, 5, 5, 5, 5], [0, 0, 0, 0, 0]], { time: 60, second: 2 }); await b.until(m => m.G.cur === 1, 'the end of the turn');
+  assert.ok(room.G.players[0].res.every(n => n >= 5), 'nothing was spent'); assert.ok(room.history.some(e => e.t === 'late' && e.p === 0)); a.leave();
+});
+
+test('a game nobody plays goes on by the clock: only what the rules demand', async t => {
+  const api = await start(t, { second: 0.2 }), [a, b] = await table(api); await a.do('setup', { time: 60 }); await a.do('start'); const room = api.server.rooms.get(a.code); await b.until(m => m.G?.turn > 40, 'forty turns');
+  room.sleep(); const G = room.G; G.players.forEach((q, i) => { assert.equal(R.count(G, i, false) + R.count(G, i, true), 2, 'only the first homesteads'); assert.equal(R.roadsOf(G, i), 2); assert.equal(q.cards.length, 0); });
+});
+
+test('a player who has left does not stop the game', async t => {
+  const { a, b, room } = await dealt(t, [[1, 0, 0, 0, 0], [1, 0, 0, 0, 0]], { time: 60, second: 2 }); b.leave(); await ok(a.do('act', { action: { t: 'end' } })); await a.until(m => m.G.cur === 0 && m.G.turn === 5, 'own turn again');
+  assert.ok(room.history.some(e => e.t === 'late' && e.p === 1)); a.leave();
+});
+
+test('the clock stands still while nobody is connected and goes on after a restart', async t => {
+  const dataDir = folder(t), one = await start(t, { dataDir }), [a, b] = await table(one); await a.do('setup', { time: 90 }); await a.do('start'); await b.until(m => m.G, 'game'); const room = one.server.rooms.get(a.code); room.clock.rest = 40000; room.clock.at = Date.now() - 1000;
+  assert.ok(Math.abs(room.left() - 39000) < 200); b.leave(); await new Promise(r => setTimeout(r, 40)); assert.notEqual(room.clock.at, Infinity, 'one of the players is still here'); a.leave(); await new Promise(r => setTimeout(r, 40)); assert.equal(room.clock.at, Infinity); const rest = room.left(); await one.server.stop();
+  const two = await start(t, { dataDir }), again = two.server.rooms.get(a.code); await new Promise(r => setTimeout(r, 60)); assert.equal(again.left(), rest); assert.equal(again.time, 90);
+  const back = await player(two, { code: a.code, token: a.token }); assert.ok(back.table.clock.left <= rest && back.table.clock.left > rest - 500); assert.notEqual(again.clock.at, Infinity);
 });
 
 test('a player can come back to the same seat', async t => {
@@ -90,7 +173,6 @@ test('the page is marked as served by the LAN server', async t => {
   const api = await start(t), html = await (await fetch(api.base + '/')).text(); assert.match(html, /<html lang="uk" data-lan="1">/); assert.equal((await fetch(api.base + '/package.json')).status, 404); assert.equal((await fetch(api.base + '/../package.json')).status, 404);
 });
 
-const folder = t => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sloboda-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 
 test('games survive a restart of the server', async t => {
   const dataDir = folder(t), one = await start(t, { dataDir, pace: 1e6 }), [a, b] = await table(one); await a.do('bot', { seat: 2, on: true }); await a.do('start'); await b.until(m => m.G, 'game');

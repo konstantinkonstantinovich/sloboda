@@ -44,6 +44,7 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 .maps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 @media(max-width:480px){.maps{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .maps button{height:auto;padding:10px 6px;display:grid;justify-items:center;gap:4px;font-size:14px;line-height:1.2;border:2px solid transparent;align-content:start}
+#paneTime .note{color:var(--mute);font-size:14px;margin-top:8px}
 .maps small{font-weight:400;color:var(--mute);font-size:13px}
 .maps svg{width:74px;height:62px}
 .maps [aria-pressed=true]{border-color:var(--ink);background:#fff}
@@ -84,6 +85,7 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
         <div class="maps" id="maps"></div>
         <h2>Скільки слави до перемоги</h2>
         <div class="seg" id="goal"></div>
+        <div id="paneTime" hidden><h2>Час на хід</h2><div class="seg" id="time"></div><p class="note">Коли час вийде, гра сама завершить хід. Кожна пропозиція обміну додає 15 секунд.</p></div>
       </div>
       <label class="check" id="privRow"><input type="checkbox" id="priv" checked> Ховати ресурси, коли екран переходить до іншого гравця</label>
       <div class="acts"><button class="go" id="start" type="submit" disabled>Почати партію</button><button type="button" id="resume" hidden>Продовжити збережену</button><button type="button" id="howto">Правила</button></div>
@@ -94,7 +96,7 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 </section>
 
 <style>
-#hud{position:fixed;inset:0;pointer-events:none;display:grid;grid-template-rows:auto 1fr auto;gap:8px;padding:10px}
+#hud{position:fixed;inset:0;pointer-events:none;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px;padding:10px}
 #hud button,#players{pointer-events:auto}
 #topbar{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
 #players{display:flex;gap:6px;flex:1;max-width:940px}
@@ -106,10 +108,21 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 .pl .st b{color:var(--ink);font-weight:600}.pl .st .has{color:#fff;background:var(--ink);border-radius:5px;padding:0 5px}.pl .st .has b{color:#fff}
 .pl.off{opacity:.55}.pl.on{box-shadow:0 0 0 3px var(--c)}
 #tools{display:flex;gap:6px}#tools button{width:44px;padding:0;display:grid;place-items:center;background:#fff}#tools svg{width:26px;height:26px}
-#mid{display:grid;justify-items:center;grid-template-rows:auto 1fr}
-#toast{background:rgba(16,30,38,.88);color:#fff;border-radius:10px;padding:8px 14px;max-width:min(560px,100%);text-align:center;transition:opacity .25s}
+#mid{display:grid;justify-items:center;grid-template-rows:auto auto minmax(0,1fr) auto;gap:6px;position:relative}
+#clock{grid-row:1;display:flex;align-items:baseline;gap:9px;max-width:min(300px,100%);background:#fff;border-radius:12px;padding:5px 14px 9px;position:relative;overflow:hidden;font-weight:600;font-size:15px}
+#clock b{font:700 25px/1 var(--slab);font-variant-numeric:tabular-nums}#clock span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#clock::after{content:"";position:absolute;left:0;bottom:0;height:5px;width:100%;background:var(--c);transform-origin:left;transform:scaleX(var(--part,1))}
+#clock.late{background:#b3241a;color:#fff}#clock.late::after{background:#fff}
+#offers{position:absolute;right:0;top:0;width:min(310px,100%);max-height:100%;overflow:auto;display:grid;gap:8px;pointer-events:none}
+.offer{pointer-events:auto;background:#fff;border-radius:14px;padding:10px 12px 12px;border-top:6px solid var(--c)}
+.offer header{display:flex;justify-content:space-between;gap:10px;font-size:16px}.offer header b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.offer time{font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.bags{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0}.bags>div{display:flex;flex-wrap:wrap;gap:3px;align-content:start}.bags small{width:100%;color:var(--mute);font-size:14px}
+.offer .chip .ri{width:26px;height:26px}.offer .chip b{font-size:16px;padding-right:5px}.offer p{font-size:15px;color:var(--mute)}
+.offer .acts{margin-top:8px}.offer .acts button{flex:1 1 110px;padding:0 8px}
+.ans{display:grid;grid-template-columns:8px minmax(0,1fr) auto;gap:8px;align-items:center;min-height:30px;font-size:15px}.ans i{height:20px;border-radius:3px}.ans span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ans small{color:var(--mute);font-size:14px}.ans button{min-height:44px;margin:2px 0}
+#toast{grid-row:2;background:rgba(16,30,38,.88);color:#fff;border-radius:10px;padding:8px 14px;max-width:min(560px,100%);text-align:center;transition:opacity .25s}
 #toast:empty{display:none}
-#hint{grid-row:2;align-self:end;background:#fff;border-radius:12px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:12px;font-weight:600;min-height:44px}
+#hint{grid-row:4;align-self:end;background:#fff;border-radius:12px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:12px;font-weight:600;min-height:44px}
 #bar{background:#fff;border-radius:16px;padding:10px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;border-top:6px solid var(--me)}
 #hand{display:flex;gap:4px}
 #hand div{width:60px;border-radius:10px;background:var(--soft);display:grid;justify-items:center;align-content:center;padding:4px 0;font-size:13px;line-height:1.2;color:var(--mute)}
@@ -118,16 +131,16 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 #builds{display:flex;gap:6px}
 #builds button{flex:1 1 0;max-width:160px;padding:6px 4px;display:grid;justify-items:center;align-content:center;gap:3px;font-size:14px;line-height:1.15;position:relative}
 #builds>button>svg{width:28px;height:28px}#builds button:not(:disabled){background:#fff;box-shadow:inset 0 0 0 2px var(--me)}
-#builds .cost{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;min-height:26px;align-items:center;font-size:15px}
+#builds .cost{display:flex;width:100%;justify-content:center;gap:1px;min-height:26px;align-items:center;font-size:15px}
 .chip{display:flex;align-items:center;padding:1px;border-radius:7px;background:#fff;box-shadow:inset 0 0 0 1px var(--line)}.chip .ri{width:20px;height:20px;margin:1px}.chip b{font-size:13px;letter-spacing:-.03em;padding-right:2px;color:var(--ink)}
-@media(min-width:1400px){.chip .ri{width:25px;height:25px}.chip b{font-size:15px}}
-.chip.ok{background:#cdeccf;box-shadow:inset 0 0 0 2px #2c8a43}.chip.lack{background:#fff;box-shadow:inset 0 0 0 2px #cf3327}.chip.lack b{color:#b3241a}
+.unit{flex:0 1 24px}.unit .ri{width:100%;height:auto}.lack .ri{filter:grayscale(1) opacity(.55)}
 #builds .n{position:absolute;top:4px;inset-inline-end:7px;font-size:13px;font-weight:500;color:var(--mute)}
 #builds button[aria-pressed=true]{background:var(--ink);color:#fff}#builds [aria-pressed=true] .n{color:#fff}
 #main{min-width:158px;font-size:17px;display:grid;place-items:center;line-height:1.15}
 #main small{font-weight:500;font-size:13px}
 @media(max-width:980px){.pl .st .opt2{display:none}.pl .sc{min-width:40px;padding:4px 5px}#bar{grid-template-columns:minmax(0,1fr) auto}#builds{grid-column:1/-1;grid-row:2}#builds button{max-width:none}}
 @media(max-width:640px){
+ #offers{position:static;grid-row:3;align-self:end;width:100%;gap:6px;pointer-events:auto}.offer{padding:7px 10px 9px}.offer .acts{margin-top:6px}
  #hud{padding:6px;gap:6px}#topbar{flex-direction:column;gap:6px}#players{width:100%;gap:4px}#tools{align-self:flex-end}
  .pl{grid-template-columns:minmax(0,1fr)}.pl .sc{font-size:21px;padding:3px}.pl .nm{font-size:13px;padding:3px 6px 0}.pl .st{padding:0 6px 4px;gap:0 7px}.pl .st .opt{display:none}
  #bar{padding:7px;gap:7px;grid-template-columns:minmax(0,1fr)}#hand div{flex:1;width:auto}#builds{grid-row:auto;gap:5px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}#builds button{font-size:14px;padding:5px 3px;grid-template-columns:auto auto;gap:3px 5px;justify-content:center}#builds>button>svg{width:22px;height:22px}#builds .cost{grid-column:1/-1;min-height:26px}#builds .cost:empty{display:none}#builds .n{display:none}#hand .ri{width:32px;height:32px}.pl .st{font-size:14px}.pl .st svg{width:18px;height:18px}#main{min-height:48px}#main br{display:none}#hand p{padding:8px 4px;max-width:none}}
@@ -143,7 +156,7 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
       <button id="tMenu" aria-label="Меню" title="Меню"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
     </div>
   </div>
-  <div id="mid"><div id="toast" role="status" aria-live="polite"></div><div id="hint" hidden><span></span><button id="cancel">Скасувати</button></div></div>
+  <div id="mid"><div id="clock" role="timer" hidden><b></b><span></span></div><div id="offers"></div><div id="toast" role="status" aria-live="polite"></div><div id="hint" hidden><span></span><button id="cancel">Скасувати</button></div></div>
   <div id="bar"><div id="hand"></div><div id="builds"></div><button id="main" class="go"></button></div>
 </div>
 
