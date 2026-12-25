@@ -2,6 +2,18 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0-beta.7] - 2026-12-25
+
+### Added
+
+- Big party, a separate mode for five or six players in all three ways to play. It has a land of its own, the Wide Steppe: 30 lands, two barrows, 28 numbers, 11 fairs and 33 cards.
+- Building between the turns in a big party: after every turn the others may build and buy cards one after another, without trade, the storehouse or playing cards. The game asks only those who can afford something, and the questions can be switched off until one's own turn.
+- Two more player colours, pink and turquoise, chosen to differ from the others for colour-blind players too.
+
+### Changed
+
+- A room for a big party has six seats, and the room list shows how many seats there are.
+
 ## [1.3.0-beta.6] - 2026-12-25
 
 ### Added

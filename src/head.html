@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Слобода</title>
-<meta name="claude:search" content="Слобода is an original Ukrainian-language 3D strategy board game for 2 to 4 players taking turns on one screen, with optional computer opponents. Three modes: against the computer, on one screen, or on several devices over a local network. Players roll dice, gather timber, clay, grain, honey and salt from a realistic hex landscape, then build roads, homesteads and towns with animated construction, palisades and stone walls, trade, play folklore cards and drive off a mounted steppe raider.">
+<meta name="claude:search" content="Слобода is an original Ukrainian-language 3D strategy board game for 2 to 6 players taking turns on one screen, with optional computer opponents. Three modes: against the computer, on one screen, or on several devices over a local network. Players roll dice, gather timber, clay, grain, honey and salt from a realistic hex landscape, then build roads, homesteads and towns with animated construction, palisades and stone walls, trade, play folklore cards and drive off a mounted steppe raider.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#2f6470">
 <meta name="mobile-web-app-capable" content="yes">
@@ -56,9 +56,11 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 .maps small{font-weight:400;color:var(--mute);font-size:13px}
 .maps svg{width:74px;height:62px}
 .maps [aria-pressed=true]{border-color:var(--ink);background:#fff}
+#party button{padding:7px 4px;height:auto}#party small{display:block}
+.bigland{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}.bigland svg{width:96px;height:92px}.bigland p{color:var(--mute);font-size:15px;margin:2px 0 0}
 .seg{display:flex;gap:6px}.seg button{flex:1;padding:4px}.seg small{font-weight:400;font-size:14px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
 .check{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px}.check input{width:20px;height:20px;accent-color:var(--ink);flex:none}
-#paneSolo h2,#paneHot h2,#paneNet h2,#paneLand h2{margin-top:20px}
+#paneParty h2,#paneSolo h2,#paneHot h2,#paneNet h2,#paneLand h2{margin-top:20px}
 .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .modes button{height:auto;padding:12px 6px;display:grid;justify-items:center;align-content:start;gap:5px;font-size:15px;line-height:1.2;border:2px solid transparent}
 .modes svg{width:30px;height:30px}.modes small{font-weight:400;color:var(--mute);font-size:13px}
@@ -77,10 +79,11 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 <section id="title">
   <div class="col">
     <h1>Слобода</h1>
-    <p class="lead">Вільна земля без господаря. Прокладайте шляхи, ставте хутори, торгуйте на ярмарках і відбивайтеся від печенігів. Грають від двох до чотирьох: за одним екраном, по мережі або проти комп’ютера.</p>
+    <p class="lead">Вільна земля без господаря. Прокладайте шляхи, ставте хутори, торгуйте на ярмарках і відбивайтеся від печенігів. Грають від двох до шести: за одним екраном, по мережі або проти комп’ютера.</p>
     <form class="card" id="setup">
       <h2>Режим гри</h2>
       <div class="modes" id="modes"></div>
+      <div id="paneParty"><h2>Партія</h2><div class="seg" id="party"></div></div>
       <div id="paneSolo" hidden>
         <h2>Ви та суперники</h2>
         <label class="field">Ваше ім’я<input id="soloName" maxlength="14" autocomplete="off"></label>
@@ -151,16 +154,17 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
  #offers{position:static;grid-row:3;align-self:end;width:100%;gap:6px;pointer-events:auto}.offer{padding:7px 10px 9px}.offer .acts{margin-top:6px}
  #hud{gap:6px;--p:6px}#topbar{flex-direction:column;gap:6px}#players{width:100%;gap:4px}#tools{align-self:flex-end}
  .pl{grid-template-columns:minmax(0,1fr)}.pl .sc{font-size:21px;padding:3px}.pl .nm{font-size:13px;padding:3px 6px 0}.pl .st{padding:0 6px 4px;gap:0 7px}.pl .st .opt{display:none}
- #bar{padding:7px;gap:7px;grid-template-columns:minmax(0,1fr)}#hand div{flex:1;width:auto}#builds{grid-row:auto;gap:5px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}#builds button{font-size:14px;padding:5px 3px;grid-template-columns:auto auto;gap:3px 5px;justify-content:center}#builds>button>svg{width:22px;height:22px}#builds .cost{grid-column:1/-1;min-height:26px}#builds .cost:empty{display:none}#builds .n{display:none}#hand .ri{width:32px;height:32px}.pl .st{font-size:14px}.pl .st svg{width:18px;height:18px}#main{min-height:48px}#main br{display:none}#hand p{padding:8px 4px;max-width:none}}
+ #bar{padding:7px;gap:7px;grid-template-columns:minmax(0,1fr)}#hand div{flex:1;width:auto}#builds{grid-row:auto;gap:5px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}#builds button{font-size:14px;padding:5px 3px;grid-template-columns:auto auto;gap:3px 5px;justify-content:center}#builds>button>svg{width:22px;height:22px}#builds .cost{grid-column:1/-1;min-height:26px}#builds .cost:empty{display:none}#builds .n{display:none}#hand .ri{width:32px;height:32px}.pl .st{font-size:14px}.pl .st svg{width:18px;height:18px}.many .pl .nm{font-size:12px;padding:3px 4px 0}.many .pl .st{padding:0 4px 4px}#main{min-height:48px}#main br{display:none}#hand p{padding:8px 4px;max-width:none}}
 /* a phone lying on its side: everything in one low row, the land gets the rest */
 @media(max-height:500px) and (min-width:641px){
  #hud{gap:4px;--p:6px}#bar{grid-template-columns:auto minmax(0,1fr) auto;padding:6px;gap:7px;border-top-width:4px;border-radius:13px}
  #hand{gap:3px}#hand div{width:37px;font-size:0;padding:3px 0}#hand b{font-size:19px}#hand .ri{width:25px;height:25px}#hand p{font-size:13px;padding:0 4px}
  #builds{grid-column:auto;grid-row:auto;gap:4px}#builds button{padding:4px 2px;font-size:12px;gap:2px}#builds>button>svg{width:20px;height:20px}#builds .cost{min-height:16px}#builds .cost:empty,#builds .n{display:none}.unit{flex-basis:16px}
  #main{min-width:112px;font-size:15px;padding:0 8px}.pl .sc{font-size:20px;min-width:34px;padding:2px 5px}.pl .nm{font-size:13px;padding:3px 7px 0}.pl .st{font-size:13px;padding:0 7px 3px}.pl .st svg{width:15px;height:15px}
- #toast{padding:5px 12px;font-size:15px}
+ .many{gap:4px}.many .pl .sc{min-width:27px;font-size:18px;padding:2px 3px}.many .pl .nm{font-size:12px;padding:3px 4px 0}.many .pl .st{padding:0 4px 3px}.many .pl .st .opt{display:none}
+ #toast{padding:5px 12px;font-size:15px}#hint{font-size:15px;padding-block:4px}
 }
-@media(max-height:500px) and (min-width:641px) and (max-width:760px){#hand div{width:32px}#main{min-width:86px;font-size:13px}#builds button{font-size:11px}}
+@media(max-height:500px) and (min-width:641px) and (max-width:760px){#hand div{width:32px}#main{min-width:86px;font-size:13px}#builds button{font-size:11px}#tools{gap:4px}#tools button{width:36px}#tools svg{width:23px;height:23px}.many .pl .sc{min-width:20px;font-size:15px}.many .pl .nm{font-size:11px;padding:4px 2px 0 3px}.many .pl .st{padding:0 2px 3px 3px}}
 .fly{position:fixed;left:0;top:0;width:34px;height:34px;pointer-events:none;z-index:5}.fly .ri{width:34px;height:34px}
 </style>
 <div id="hud" hidden>
@@ -174,7 +178,7 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
       <button id="tMenu" aria-label="Меню" title="Меню"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
     </div>
   </div>
-  <div id="mid"><div id="clock" role="timer" hidden><b></b><span></span></div><div id="offers"></div><div id="toast" role="status" aria-live="polite"></div><div id="hint" hidden><span></span><button id="cancel">Скасувати</button></div></div>
+  <div id="mid"><div id="clock" role="timer" hidden><b></b><span></span></div><div id="offers"></div><div id="toast" role="status" aria-live="polite"></div><div id="hint" hidden><span></span><button id="cancel">Скасувати</button><button id="pass" hidden>Не питати до мого ходу</button></div></div>
   <div id="bar"><div id="hand"></div><div id="builds"></div><button id="main" class="go"></button></div>
 </div>
 
@@ -187,6 +191,8 @@ dialog p+p{margin-top:8px}
 #curtain{background:var(--me);color:var(--meink);text-align:center;padding:44px 24px}
 #curtain::backdrop{background:rgba(9,26,34,.62);backdrop-filter:blur(14px)}
 #curtain h2{font-size:clamp(34px,7vw,52px)}#curtain button{background:#fff;color:#14212b;margin-top:22px;padding:0 26px;font-size:17px;min-height:52px}
+#curtain .who{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}#curtain .who button{margin:0;background:var(--c);color:var(--ci);padding:0 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#curtain .who .none{grid-column:1/-1;background:#fff;color:#14212b}
+@media(max-height:500px){#curtain{padding:18px 24px}#curtain h2{font-size:30px}#curtain .who{grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}}
 .row5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
 .stp{background:var(--soft);border-radius:12px;padding:6px 4px;display:grid;justify-items:center;gap:3px;font-size:13px;color:var(--mute)}
 .stp .ri{width:32px;height:32px}.rul .ri{width:28px;height:28px}

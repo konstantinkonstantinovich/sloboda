@@ -212,3 +212,40 @@ test('the process saves the rooms on SIGTERM and reports its health', async t =>
   const base = `http://127.0.0.1:${port}`; let health; for (let i = 0; i < 100 && !health; i++) { await new Promise(r => setTimeout(r, 50)); health = await fetch(base + '/api/health').then(r => r.json()).catch(() => null); } assert.equal(health.ok, true); assert.equal(health.version, require('../package.json').version);
   const seat = await (await fetch(base + '/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"name":"Ann"}' })).json(), exit = new Promise(r => p.on('exit', r)); p.kill('SIGTERM'); assert.equal(await exit, 0); assert.ok(fs.existsSync(path.join(dataDir, 'rooms', seat.code + '.json')));
 });
+
+/* ── the big party ── */
+const crowd = async (api, n, opt = {}) => { const all = [await player(api, await api.post('/api/rooms', { name: 'P0', map: 'step', goal: 8, ...opt }))]; for (let i = 1; i < n; i++) all.push(await player(api, await api.post(`/api/rooms/${all[0].code}/join`, { name: 'P' + i }))); await all[0].until(m => m.room.seats.filter(Boolean).length === n, 'everyone'); return all; };
+test('a big party has six seats and starts with five players', async t => {
+  const api = await start(t), all = await crowd(api, 4), [a] = all; assert.equal(a.room.seats.length, 6);
+  let list = await (await fetch(api.base + '/api/rooms')).json(); assert.deepEqual([list.rooms[0].taken, list.rooms[0].seats, list.rooms[0].map], [4, 6, 'step']);
+  assert.match((await a.do('start')).error, /п’яти/); await ok(a.do('bot', { seat: 5, on: true })); assert.match((await a.do('bot', { seat: 6, on: true })).error, /немає/);
+  assert.match((await a.do('setup', { map: 'kolo' })).error, /звільніть/); assert.equal(api.server.rooms.get(a.code).map, 'step');
+  await ok(a.do('bot', { seat: 5, on: false })); await ok(a.do('setup', { map: 'kolo' })); await a.until(m => m.room.seats.length === 4 && m.room.map === 'kolo', 'four seats');
+  assert.match((await api.post(`/api/rooms/${a.code}/join`, { name: 'Late' })).error, /немає вільних/);
+  await ok(a.do('setup', { map: 'step' })); await ok(a.do('bot', { seat: 4, on: true })); await ok(a.do('bot', { seat: 5, on: true })); await ok(a.do('start')); await a.until(m => m.G, 'game');
+  assert.equal(a.G.players.length, 6); assert.deepEqual(a.G.players.map(p => p.color), [0, 1, 2, 3, 4, 5]); assert.equal(new Set(a.G.players.map(p => p.name)).size, 6);
+});
+/* a big game that has come to the end of the first player's turn */
+const eve = async (t, opt, time = 0) => {
+  const api = await start(t, opt), all = await crowd(api, 5, { time }); await ok(all[0].do('start')); await Promise.all(all.map(p => p.until(m => m.G, 'game'))); const room = api.server.rooms.get(all[0].code);
+  while (room.G.turn === 0) { const p = room.G.cur, seq = room.seq; await all[p].until(m => m.seq >= seq, 'own move'); await ok(all[p].do('act', { action: R.bot(room.G) })); }
+  const G = room.G; G.phase = 'main'; G.dice = [1, 2]; G.players.forEach(p => { p.res = [0, 0, 0, 0, 0]; }); return { api, all, room };
+};
+test('between the turns the server lets only the one whose word it is build, and nobody trade', async t => {
+  const { all, room } = await eve(t), [a, b, c, d] = all; room.G.players[1].res = [2, 2, 1, 1, 1]; room.G.players[3].res = [1, 1, 0, 0, 0];
+  await ok(a.do('act', { action: { t: 'end' } })); await b.until(m => m.G.phase === 'extra', 'building between the turns'); assert.equal(b.G.cur, 1);
+  assert.match((await d.do('act', { action: { t: 'road', e: R.spots(room.G, 3, 'road')[0] } })).error, /не ваш хід/); assert.match((await c.do('offer', { give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] })).error, /кубики/);
+  assert.match((await b.do('offer', { give: [1, 0, 0, 0, 0], get: [0, 0, 1, 0, 0] })).error, /кубики/); await ok(b.do('act', { action: { t: 'buy' } })); await ok(b.do('act', { action: { t: 'road', e: R.spots(room.G, 1, 'road')[0] } }));
+  assert.equal(room.G.cur, 1, 'one more road'); await ok(b.do('act', { action: { t: 'end' } })); assert.deepEqual([room.G.phase, room.G.cur], ['extra', 3]); // the third player had nothing
+  await ok(d.do('act', { action: { t: 'road', e: R.spots(room.G, 3, 'road')[0] } })); assert.deepEqual([room.G.phase, room.G.cur, room.G.turn], ['roll', 1, 2]);
+});
+test('building between the turns has a short clock of its own', async t => {
+  const { all, room } = await eve(t, { second: 10 }, 120), [a, b] = all; room.G.players[1].res = [2, 2, 0, 0, 0]; room.G.players[2].res = [1, 1, 0, 0, 0];
+  await ok(a.do('act', { action: { t: 'end' } })); await b.until(m => m.G.phase === 'extra', 'building'); assert.equal(b.table.clock.p, 1); assert.equal(b.table.clock.total, 300); assert.ok(b.table.clock.left <= 300);
+  const from = Date.now(); await b.until(m => m.G.cur === 2 && m.G.phase === 'extra', 'the next one'); assert.ok(Date.now() - from < 900); assert.equal(R.sum(room.G.players[1].res), 4, 'nothing was spent'); assert.ok(b.seen.some(m => m.ev?.some(e => e.t === 'late' && e.p === 1 && e.between)));
+  await b.until(m => m.G.phase === 'roll', 'the next turn'); assert.equal(b.table.clock.p, 1); assert.equal(b.table.clock.total, 1200);
+});
+test('a big game goes to the end by itself when everyone is away', async t => {
+  const { all, room } = await eve(t); all.forEach(p => p.leave()); room.G.players.forEach(p => { p.bot = true; }); room.wake(0);
+  for (let n = 0; room.G.phase !== 'over'; n++) { assert.ok(n < 4000, 'the game is stuck'); await new Promise(r => setTimeout(r, 2)); } assert.ok(R.score(room.G, room.G.winner) >= 8);
+});

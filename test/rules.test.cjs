@@ -7,10 +7,11 @@ const path = require('node:path');
 const R = new Function(fs.readFileSync(path.join(__dirname, '../src/rules.js'), 'utf8') + ';return Rules')();
 const maps = Object.keys(R.MAPS).filter(k => !R.MAPS[k].old);
 const seats = n => Array.from({ length: n }, (_, i) => ({ name: 'P' + i, color: i, bot: true }));
-const game = (map, seed, n = 4) => R.newGame({ map, seed, goal: 10, players: seats(n) });
+const few = map => R.party(map)[0], many = map => R.party(map)[1];
+const game = (map, seed, n = many(map)) => R.newGame({ map, seed, goal: 10, players: seats(n) });
 
 test('number of lands on each map', () => {
-  assert.deepEqual(maps.map(m => [m, R.topo(m).tiles.length]), [['kolo', 19], ['pidkova', 18], ['skis', 17], ['velyka', 24]]);
+  assert.deepEqual(maps.map(m => [m, R.topo(m).tiles.length]), [['kolo', 19], ['pidkova', 18], ['skis', 17], ['velyka', 24], ['step', 30]]);
 });
 
 for (const map of maps) test('even layout: ' + map, () => {
@@ -18,7 +19,7 @@ for (const map of maps) test('even layout: ' + map, () => {
   for (let seed = 0; seed < 300; seed++) {
     const G = game(map, seed), count = {}, by = [[], [], [], [], []];
     G.tiles.forEach(t => { if (t.num) { count[t.num] = (count[t.num] || 0) + 1; by[t.land].push(R.pips(t.num)); } });
-    for (const n of [4, 6, 8, 10]) assert.ok(count[n] <= 2, `number ${n} appears ${count[n]} times`);
+    for (const n of [4, 6, 8, 10]) assert.ok(count[n] <= (R.MAPS[map].big ? 3 : 2), `number ${n} appears ${count[n]} times`);
     assert.ok(Math.max(...Object.values(count)) <= (T.tiles.length > 21 ? 3 : 2));
     T.tiles.forEach(t => t.n.forEach(o => {
       const a = G.tiles[t.id].num, b = G.tiles[o].num;
@@ -33,7 +34,7 @@ for (const map of maps) test('even layout: ' + map, () => {
 
 test('games finish and resources never go negative', () => {
   for (let i = 0; i < 300; i++) {
-    let G = game(maps[i % maps.length], i * 977 + 5, 2 + (Math.floor(i / maps.length) % 3)), steps = 0;
+    const map = maps[i % maps.length], sizes = many(map) - few(map) + 1; let G = game(map, i * 977 + 5, few(map) + (Math.floor(i / maps.length) % sizes)), steps = 0;
     while (G.phase !== 'over') {
       assert.ok(++steps < 20000, 'the game is stuck in a loop');
       R.act(G, R.bot(G));
@@ -48,7 +49,7 @@ test('games finish and resources never go negative', () => {
 test('a land gives 1 to a homestead and 2 to a town, whoever rolled', () => {
   let shared = 0;
   for (let i = 0; i < 80; i++) {
-    const map = maps[i % maps.length], T = R.topo(map), G = game(map, i * 53 + 9, 3);
+    const map = maps[i % maps.length], T = R.topo(map), G = game(map, i * 53 + 9, R.MAPS[map].big ? 5 : 3);
     while (G.phase !== 'over') {
       const before = JSON.parse(JSON.stringify(G)), ev = R.act(G, R.bot(G)), gain = ev.find(e => e.t === 'gain'), dice = ev.find(e => e.t === 'dice');
       if (!gain || !dice) continue;
@@ -100,4 +101,44 @@ test('a save with the old field names still opens', () => {
   assert.equal(U.phase, 'raid');
   assert.ok(U.tiles.every(t => !('rich' in t)));
   assert.ok(!U.deck.includes('mage') && U.players.every(p => p.guards === 0 && p.cards[0].k === 'guard'));
+});
+
+/* ── the big party ── */
+test('the big land: two barrows apart, 28 numbers, 11 fairs, a larger deck', () => {
+  assert.deepEqual(R.party('step'), [5, 6]); assert.deepEqual(R.party('kolo'), [2, 4]);
+  for (let seed = 0; seed < 100; seed++) {
+    const G = game('step', seed), T = R.topo('step'), barrows = G.tiles.map((t, i) => i).filter(i => G.tiles[i].land === 5), count = {};
+    assert.equal(barrows.length, 2); assert.ok(!T.tiles[barrows[0]].n.includes(barrows[1]), 'the barrows are neighbours'); assert.ok(barrows.includes(G.raider));
+    G.tiles.forEach(t => { if (t.num) count[t.num] = (count[t.num] || 0) + 1; });
+    assert.deepEqual(count, { 2: 2, 3: 3, 4: 3, 5: 3, 6: 3, 8: 3, 9: 3, 10: 3, 11: 3, 12: 2 });
+    assert.equal(G.fairs.length, 11); assert.equal(new Set(G.fairs.flatMap(f => [T.edges[f.e].a, T.edges[f.e].b])).size, 22);
+    const deck = {}; G.deck.forEach(k => { deck[k] = (deck[k] || 0) + 1; }); assert.deepEqual(deck, { guard: 18, toloka: 4, wagon: 4, carol: 4, bard: 3 });
+  }
+});
+/* a big game after the settling; everyone is a person and has nothing in hand, the one to move is in the main part */
+const wide = (n = 6) => { const G = game('step', 11, n); while (G.turn === 0) R.act(G, R.bot(G)); G.players.forEach(p => { p.res = [0, 0, 0, 0, 0]; p.bot = false; }); G.phase = 'main'; G.dice = [1, 2]; return G; };
+
+test('between the turns the others build one after another, then the next one rolls', () => {
+  const G = wide(), p = G.cur, at = k => (p + k) % 6, turn = G.turn;
+  G.players[at(1)].res = [0, 0, 1, 1, 1]; G.players[at(3)].res = [2, 2, 0, 0, 0]; G.players[at(5)].res = [0, 0, 2, 2, 2];
+  R.act(G, { t: 'end' }); assert.deepEqual([G.phase, G.cur, G.turn], ['extra', at(1), turn]); assert.equal(R.actor(G), at(1));
+  R.act(G, { t: 'buy' }); // that was all the player could afford, so the word passes on, over the empty-handed
+  assert.deepEqual([G.phase, G.cur], ['extra', at(3)]);
+  R.act(G, { t: 'road', e: R.spots(G, at(3), 'road')[0] }); assert.equal(G.cur, at(3), 'one more road is still possible');
+  R.act(G, { t: 'end' }); assert.equal(G.cur, at(5)); R.act(G, { t: 'end' });
+  assert.deepEqual([G.phase, G.cur, G.turn], ['roll', at(1), turn + 1]);
+});
+test('between the turns there is no trade, no bank, no playing cards and no dice', () => {
+  const G = wide(5), q = (G.cur + 1) % 5; G.players.forEach(x => { x.res = [5, 5, 5, 5, 5]; }); G.players[q].cards = [{ k: 'guard', turn: -1 }];
+  R.act(G, { t: 'end' }); assert.equal(G.cur, q); const before = JSON.stringify(G);
+  for (const a of [{ t: 'roll' }, { t: 'bank', give: 0, get: 1 }, { t: 'trade', with: (q + 1) % 5, give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }, { t: 'play', k: 'guard' }, { t: 'raid', tile: 0 }]) { assert.throws(() => R.act(G, a), a.t); assert.equal(JSON.stringify(G), before); }
+});
+test('nobody wins before their own turn', () => {
+  const G = wide(), p = G.cur, q = (p + 1) % 6; G.goal = R.score(G, q) + 1; const v = R.spots(G, q, 'town')[0]; G.players[q].res = [0, 5, 5, 0, 5];
+  R.act(G, { t: 'end' }); R.act(G, { t: 'town', v }); assert.ok(R.score(G, q) >= G.goal); assert.notEqual(G.phase, 'over');
+  while (G.phase === 'extra') R.act(G, { t: 'end' }); assert.equal(G.phase, 'over'); assert.equal(G.winner, q);
+});
+test('a normal game has no building between the turns', () => {
+  const G = game('kolo', 4, 4); while (G.turn === 0) R.act(G, R.bot(G)); G.players.forEach(p => { p.res = [5, 5, 5, 5, 5]; }); G.phase = 'main'; const p = G.cur;
+  R.act(G, { t: 'end' }); assert.deepEqual([G.phase, G.cur], ['roll', (p + 1) % 4]);
 });

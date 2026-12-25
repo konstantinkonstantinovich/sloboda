@@ -1,4 +1,4 @@
-/* One room: four seats, a lobby and a game. The server owns the real state and sends each player only what they may see. */
+/* One room: four seats (six for a big party), a lobby and a game. The server owns the real state and sends each player only what they may see. */
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,9 +19,11 @@ const HISTORY = 160;    // events kept for players who come back
 /* all in seconds of the game, see Room.second */
 const TURN_TIMES = [0, 60, 90, 120];            // time for a turn, 0: no limit
 const OFFER_TIME = 30;                          // time to answer an offer
+const BETWEEN = 30;                             // time to build between the turns of a big party
 const EXTRA = 15, EXTRA_MAX = 45;               // an offer prolongs the turn, up to this much in one turn
 const OFFERS = { mine: 3, others: 1 };          // offers per turn: by the active player, by each of the others
 const maps = Object.keys(Rules.MAPS).filter(k => !Rules.MAPS[k].old);
+const NAMES = ['Мотря', 'Остап', 'Соломія', 'Панас', 'Ярина', 'Левко']; // computer players
 const clean = (name, i) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 14) || 'Гравець ' + (i + 1);
 const vec = v => Array.isArray(v) && v.length === 5 && v.every(n => Number.isInteger(n) && n >= 0 && n < 100);
 
@@ -33,10 +35,16 @@ class Room {
     this.timer = this.alarm = this.fade = null;
     this.map = 'kolo'; this.goal = 10; this.time = 90; this.setup({ map, goal, time });
   }
-  setup({ map, goal, time }) { if (maps.includes(map)) this.map = map; if ([8, 10, 12].includes(goal)) this.goal = goal; if (TURN_TIMES.includes(time)) this.time = time; }
+  setup({ map, goal, time }) {
+    if (maps.includes(map) && map !== this.map) { // a big party has six seats
+      const n = Rules.party(map)[1]; if (this.seats.slice(n).some(Boolean)) throw new Fail(`На цій землі лише ${n} місця: спершу звільніть решту`);
+      this.map = map; this.seats = Array.from({ length: n }, (_, i) => this.seats[i] || null);
+    }
+    if ([8, 10, 12].includes(goal)) this.goal = goal; if (TURN_TIMES.includes(time)) this.time = time;
+  }
 
   /* ── saving ── connections are not saved: players reconnect by themselves; open offers are dropped, the clock goes on */
-  toJSON() { const { code, map, goal, time, owner, touched, G, seq, history, made, turnKey } = this; return { code, map, goal, time, owner, touched, G, seq, history, made, turnKey, clock: this.clock && { rest: this.left(), extra: this.clock.extra }, seats: this.seats.map(s => s && { name: s.name, token: s.token, bot: s.bot, auto: s.auto, player: s.player }) }; }
+  toJSON() { const { code, map, goal, time, owner, touched, G, seq, history, made, turnKey } = this; return { code, map, goal, time, owner, touched, G, seq, history, made, turnKey, clock: this.clock && { rest: this.left(), extra: this.clock.extra, total: this.clock.total }, seats: this.seats.map(s => s && { name: s.name, token: s.token, bot: s.bot, auto: s.auto, player: s.player }) }; }
   static from(d, options) {
     const r = new Room(d.code, { ...options, map: d.map, goal: d.goal }); r.owner = d.owner; r.touched = d.touched; r.seq = d.seq; r.history = d.history; r.G = d.G && Rules.upgrade(d.G);
     if (Rules.MAPS[d.map]) r.map = d.map; r.seats = d.seats.map(s => s && { ...s, links: new Set(), away: null });
@@ -78,12 +86,12 @@ class Room {
 
   /* ── the table: offers and the clock ──
      Everyone may offer a trade to the active player, and the active player to everyone. An offer lives for a while and is
-     answered by { id, yes }. The clock belongs to one turn (or one step of the settling) of a person; it stands still
+     answered by { id, yes }. The clock belongs to one turn (or one step of the settling, or building between the turns) of a person; it stands still
      until clock.at, while the players are watching the moves, and for as long as nobody at all is connected. */
   left(now = Date.now()) { return this.clock ? Math.max(0, this.clock.rest - Math.max(0, now - this.clock.at)) : 0; }
   table(me) {
     const now = Date.now(), c = this.clock;
-    return { limits: OFFERS, made: this.made, clock: c && { p: this.G.cur, left: this.left(now), hold: c.at === Infinity ? 0 : Math.max(0, c.at - now), total: this.time * this.second },
+    return { limits: OFFERS, made: this.made, clock: c && { p: this.G.cur, left: this.left(now), hold: c.at === Infinity ? 0 : Math.max(0, c.at - now), total: c.total ?? this.time * this.second },
       offers: this.offers.filter(o => o.to === null || o.to === me || o.from === me).map(({ until, ...o }) => ({ ...o, left: Math.max(0, until - now) })) };
   }
   showTable() { this.arm(); this.each((i, s) => ({ t: 'table', table: this.table(s.player) })); }
@@ -93,10 +101,10 @@ class Room {
   tend(show = 0) {
     const G = this.G, now = Date.now(); this.busy = Math.max(now, this.busy) + show;
     if (!G || G.phase === 'over') { this.offers = []; this.clock = null; return this.arm(); }
-    const key = G.turn + ':' + G.step; if (this.turnKey !== key) { this.turnKey = key; this.offers = []; this.made = {}; this.clock = null; }
+    const between = G.phase === 'extra', key = G.turn + ':' + G.step + (between ? ':' + G.cur : ''); if (this.turnKey !== key) { this.turnKey = key; this.offers = []; this.made = {}; this.clock = null; }
     this.offers = this.offers.filter(o => { const ok = this.has(o.from, o.give); if (!ok) this.note(o.from, 'Пропозицію скасовано: вам уже бракує ресурсів'); return ok; });
     if (!this.time || G.players[G.cur].bot) this.clock = null;
-    else if (!this.clock) this.clock = { rest: this.time * this.second, at: this.busy, extra: 0 };
+    else if (!this.clock) { const total = (between ? BETWEEN : this.time) * this.second; this.clock = { rest: total, total, at: this.busy, extra: 0 }; }
     else if (show && this.clock.at !== Infinity) this.clock = { ...this.clock, rest: this.left(now), at: this.busy };
     this.arm(); this.freeze();
   }
@@ -108,8 +116,8 @@ class Room {
   expire() { const now = Date.now(); this.offers = this.offers.filter(o => { if (o.until > now) return true; this.note(o.from, 'Час пропозиції вийшов'); return false; }); this.showTable(); }
   /* the turn is over: the game does what the rules demand, then ends the turn; it builds and buys nothing */
   timeUp() {
-    if (!this.G || !this.clock) return; if (this.left() > 0) return this.arm(); const key = this.turnKey; this.report({ t: 'late', p: this.G.cur });
-    try { for (let n = 0; n < 30 && this.G.phase !== 'over' && this.turnKey === key; n++) this.act(this.G.phase === 'roll' ? { t: 'roll' } : this.G.phase === 'main' ? { t: 'end' } : Rules.bot(this.G)); } catch (e) { console.error('Could not finish a turn:', e.message); if (this.clock) { this.clock = { rest: this.time * this.second, at: Date.now(), extra: 0 }; this.showTable(); } }
+    if (!this.G || !this.clock) return; if (this.left() > 0) return this.arm(); const key = this.turnKey; this.report({ t: 'late', p: this.G.cur, between: this.G.phase === 'extra' });
+    try { for (let n = 0; n < 30 && this.G.phase !== 'over' && this.turnKey === key; n++) this.act(this.G.phase === 'roll' ? { t: 'roll' } : ['main', 'extra'].includes(this.G.phase) ? { t: 'end' } : Rules.bot(this.G)); } catch (e) { console.error('Could not finish a turn:', e.message); if (this.clock) { this.clock = { rest: this.time * this.second, at: Date.now(), extra: 0 }; this.showTable(); } }
   }
   offer(p, { give, get }) {
     const G = this.G, mine = p === G.cur, limit = mine ? OFFERS.mine : OFFERS.others;
@@ -138,7 +146,7 @@ class Room {
   act(a) {
     const back = JSON.stringify(this.G); let ev;
     try { ev = Rules.act(this.G, a); } catch (e) { this.G = JSON.parse(back); throw e.constructor === Error ? new Fail(e.message) : new Fail('Така дія неможлива'); }
-    this.seq++; this.history.push(...ev.filter(e => e.t !== 'pay' && e.t !== 'turn')); this.history.splice(0, Math.max(0, this.history.length - HISTORY)); this.changed();
+    this.seq++; this.history.push(...ev.filter(e => !['pay', 'turn', 'extra'].includes(e.t))); this.history.splice(0, Math.max(0, this.history.length - HISTORY)); this.changed();
     this.tend(showTime(ev) * this.pace); this.each((i, s) => ({ t: 'act', seq: this.seq, ev: ev.map(e => Rules.eventFor(e, s.player)), G: Rules.view(this.G, s.player), table: this.table(s.player) }));
     this.wake(showTime(ev)); return ev;
   }
@@ -148,17 +156,17 @@ class Room {
   wake(delay = 700) {
     clearTimeout(this.timer); const G = this.G; if (!G || G.phase === 'over') return;
     const who = G.phase === 'discard' ? G.need.findIndex((n, i) => n > 0 && G.players[i].bot) : G.players[G.cur].bot ? G.cur : -1; if (who < 0) return;
-    this.timer = setTimeout(() => { try { this.act(Rules.bot(this.G, who)); } catch (e) { console.error('Computer player failed:', e.message); if (this.G.phase === 'main') this.act({ t: 'end' }); } }, delay * this.pace); this.timer.unref?.();
+    this.timer = setTimeout(() => { try { this.act(Rules.bot(this.G, who)); } catch (e) { console.error('Computer player failed:', e.message); if (['main', 'extra'].includes(this.G.phase)) this.act({ t: 'end' }); } }, delay * this.pace); this.timer.unref?.();
   }
   do(i, m) {
     const s = this.seats[i], host = i === this.host, boss = () => { if (!host) throw new Fail('Це може зробити лише господар кімнати'); }, before = () => { if (this.G) throw new Fail('Партія вже почалася'); }, during = () => { if (!this.G || this.G.phase === 'over') throw new Fail('Партія зараз не йде'); };
     switch (m.op) {
       case 'setup': boss(); before(); this.setup(m); this.lobby(); break;
-      case 'bot': { boss(); before(); const q = this.seats[m.seat]; if (!Number.isInteger(m.seat) || m.seat < 0 || m.seat > 3) throw new Fail('Такого місця немає');
-        if (m.on) { if (q) throw new Fail('Це місце вже зайняте'); const free = ['Мотря', 'Остап', 'Соломія', 'Панас'].find(n => !this.seats.some(x => x?.name === n)); this.seats[m.seat] = { name: free, bot: true, auto: false, links: new Set() }; }
+      case 'bot': { boss(); before(); const q = this.seats[m.seat]; if (!Number.isInteger(m.seat) || m.seat < 0 || m.seat >= this.seats.length) throw new Fail('Такого місця немає');
+        if (m.on) { if (q) throw new Fail('Це місце вже зайняте'); const free = NAMES.find(n => !this.seats.some(x => x?.name === n)); this.seats[m.seat] = { name: free, bot: true, auto: false, links: new Set() }; }
         else if (q && m.seat !== i) { q.links.forEach(f => f({ t: 'closed', why: 'Господар звільнив ваше місце' })); this.seats[m.seat] = null; }
         this.lobby(); break; }
-      case 'start': { boss(); before(); const list = this.seats.filter(Boolean); if (list.length < 2) throw new Fail('Потрібно щонайменше два гравці');
+      case 'start': { boss(); before(); const list = this.seats.filter(Boolean), [least] = Rules.party(this.map); if (list.length < least) throw new Fail(least > 2 ? 'Велика партія починається від п’яти гравців' : 'Потрібно щонайменше два гравці');
         this.G = Rules.newGame({ map: this.map, goal: this.goal, seed: crypto.randomInt(2 ** 31), players: this.seats.flatMap((q, c) => (q ? [{ name: q.name, color: c, bot: q.bot }] : [])) });
         this.G.look = crypto.randomInt(2 ** 31); // scenery seed: the real one would give the dice away
         list.forEach((q, n) => { q.player = n; }); this.seq = 0; this.history = []; this.turnKey = ''; this.busy = 0; this.tend(2500 * this.pace); this.each(n => this.game(n)); this.wake(2500); break; }

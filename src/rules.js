@@ -14,12 +14,12 @@ const Rules = (() => {
     card: [0, 0, 1, 1, 1],
   };
   const LIMIT = { road: 15, hutir: 5, town: 4 };
-  const CARDS = {
-    guard: { n: 12, name: 'Дружинник', text: 'Прожени печенігів на іншу землю й забери один ресурс у сусіда. Троє дружинників дають звання «Захисник краю».' },
-    toloka: { n: 3, name: 'Толока', text: 'Громада допомагає: проклади два шляхи безкоштовно.' },
-    wagon: { n: 3, name: 'Чумацький віз', text: 'Візьми з комори два будь-які ресурси.' },
-    carol: { n: 3, name: 'Щедрування', text: 'Кожен суперник дарує тобі один випадковий ресурс.' },
-    bard: { n: 3, name: 'Пісня кобзаря', text: 'Таємна картка: 1 слава. Відкривається сама, коли вистачає для перемоги.' },
+  const CARDS = { // n: how many in the deck, more: how many the big map adds
+    guard: { n: 12, more: 6, name: 'Дружинник', text: 'Прожени печенігів на іншу землю й забери один ресурс у сусіда. Троє дружинників дають звання «Захисник краю».' },
+    toloka: { n: 3, more: 1, name: 'Толока', text: 'Громада допомагає: проклади два шляхи безкоштовно.' },
+    wagon: { n: 3, more: 1, name: 'Чумацький віз', text: 'Візьми з комори два будь-які ресурси.' },
+    carol: { n: 3, more: 1, name: 'Щедрування', text: 'Кожен суперник дарує тобі один випадковий ресурс.' },
+    bard: { n: 3, more: 0, name: 'Пісня кобзаря', text: 'Таємна картка: 1 слава. Відкривається сама, коли вистачає для перемоги.' },
   };
   // map shapes: rows of hexes, odd rows are shifted half a hex to the right
   const MAPS = {
@@ -28,7 +28,10 @@ const Rules = (() => {
     skis: { name: 'Навскіс', note: '17 земель, острів по діагоналі', rows: ['###..', '####.', '.####', '.###.', '..###', '.....'] },
     velyka21: { old: true, name: 'Велика земля', note: '21 земля', rows: ['.####', '#####', '#####', '####.', '.###.'] },
     velyka: { name: 'Велика земля', note: '24 землі, просторо для чотирьох', rows: ['.####.', '#####.', '######', '#####.', '.####.'] },
+    // big: a mode of its own for five or six players, with building between the turns
+    step: { big: true, name: 'Широкий степ', note: '30 земель, два кургани', rows: ['..###.', '.####.', '.#####', '######', '.#####', '.####.', '..###.'] },
   };
+  const party = map => (MAPS[map].big ? [5, 6] : [2, 4]); // fewest and most players
   const sum = a => a.reduce((x, y) => x + y, 0);
   const pips = n => (n ? 6 - Math.abs(7 - n) : 0);
 
@@ -127,24 +130,25 @@ const Rules = (() => {
   }
 
   function newGame({ map = 'kolo', goal = 10, players, seed = (Math.random() * 2 ** 31) | 0 }) {
-    const T = topo(map), N = T.tiles.length;
+    const T = topo(map), N = T.tiles.length, big = !!MAPS[map].big;
     const G = { v: 1, map, goal, seed, rng: seed, players: players.map(p => ({ name: p.name, color: p.color, bot: !!p.bot, res: [0, 0, 0, 0, 0], cards: [], guards: 0, road: 0 })) };
-    const lands = [5], w = [0, 2, 3, 1, 4]; // one barrow, the rest split evenly
+    const lands = big ? [5, 5] : [5], M = N - lands.length, w = [0, 2, 3, 1, 4]; // one barrow, on the big map two; the rest split evenly
     for (let i = 0; lands.length < N; i++) lands.push(w[i % 5]);
     /* Every number appears twice. On smaller maps one of each rare number goes (2, 12, 3, 11);
-       on larger maps only 5, 9 and 3 are added a third time, so there are always two tens, sixes and eights. */
-    const nums = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12].flatMap(n => [n, n]);
-    for (const n of [2, 12, 3, 11]) if (nums.length > N - 1) nums.splice(nums.indexOf(n), 1);
-    for (const n of [5, 9, 3]) if (nums.length < N - 1) nums.push(n);
+       on larger maps only 5, 9 and 3 are added a third time, so there are always two tens, sixes and eights.
+       The big map needs 28 numbers: everything but 2 and 12 appears three times. */
+    const nums = [2, 3, 4, 5, 6, 8, 9, 10, 11, 12].flatMap(n => (big && n > 2 && n < 12 ? [n, n, n] : [n, n]));
+    for (const n of [2, 12, 3, 11]) if (nums.length > M) nums.splice(nums.indexOf(n), 1);
+    for (const n of [5, 9, 3]) if (nums.length < M) nums.push(n);
     // neighbouring lands mostly differ
     for (let tries = 0; tries < 800; tries++) {
       shuffle(G, lands);
-      if (T.tiles.every(t => t.n.filter(o => lands[o] === lands[t.id]).length <= (tries > 200 ? 2 : 1))) break;
+      if (T.tiles.every(t => t.n.filter(o => lands[o] === lands[t.id]).length <= (tries > 200 ? 2 : 1) && !(lands[t.id] === 5 && t.n.some(o => lands[o] === 5)))) break;
     }
     const slots = T.tiles.map(t => t.id).filter(i => lands[i] !== 5), num = Array(N).fill(0);
     shuffle(G, nums); slots.forEach((id, k) => { num[id] = nums[k]; });
     let bad = unfair(T, lands, num); // swap numbers until the layout is even
-    for (let k = 0; bad > 0 && k < 6000; k++) {
+    for (let k = 0; bad > 0 && k < (big ? 20000 : 6000); k++) {
       const a = pick(G, slots), b = pick(G, slots);
       if (num[a] === num[b]) continue;
       [num[a], num[b]] = [num[b], num[a]];
@@ -154,7 +158,7 @@ const Rules = (() => {
     G.tiles = T.tiles.map((t, i) => ({ land: lands[i], num: num[i] }));
     G.raider = G.tiles.findIndex(t => t.land === 5);
     // fairs: spread evenly along the coast, sharing no crossings
-    const kinds = shuffle(G, [0, 1, 2, 3, 4, -1, -1, -1].concat(N > 20 ? [-1] : []));
+    const kinds = shuffle(G, [0, 1, 2, 3, 4, -1, -1, -1].concat(big ? [3, -1, -1] : N > 20 ? [-1] : []));
     const open = T.coast.map((e, i) => ({ e, i })).filter(o => o.e.free > 5.2), L = open.length, off = Math.floor(rnd(G) * L);
     G.fairs = []; const used = new Set();
     kinds.forEach((k, i) => {
@@ -166,10 +170,11 @@ const Rules = (() => {
     });
     G.owner = {};            // crossing → {p, town}
     G.roads = {};            // border → player
-    G.deck = shuffle(G, Object.entries(CARDS).flatMap(([k, c]) => Array(c.n).fill(k)));
+    G.deck = shuffle(G, Object.entries(CARDS).flatMap(([k, c]) => Array(c.n + (big ? c.more : 0)).fill(k)));
     G.cur = 0; G.turn = 0; G.step = 0; G.phase = 'setupH'; G.free = 0; G.played = false;
     G.dice = null; G.long = -1; G.guard = -1; G.need = null; G.back = null; G.victims = null; G.winner = -1; G.last = -1;
     G.stats = { rolls: Array(13).fill(0) };
+    if (big) { G.line = []; G.whose = 0; } // who may still build between the turns, and whose turn has just ended
     return G;
   }
 
@@ -212,6 +217,8 @@ const Rules = (() => {
     if (kind === 'raid') return T.tiles.map(t => t.id).filter(i => i !== G.raider);
     return [];
   }
+  /* whether a player can pay for anything at all and has where to put it */
+  const able = (G, p) => ['town', 'hutir', 'road'].some(k => can(G, p, k) && spots(G, p, k).length) || (can(G, p, 'card') && G.deck.length > 0);
   function longest(G, p) {
     const T = topo(G.map), used = new Set(); let best = 0;
     const walk = (v, len) => {
@@ -256,12 +263,20 @@ const Rules = (() => {
       const Q = G.players[q], bag = Q.res.flatMap((n, i) => Array(n).fill(i));
       if (bag.length) { const r = pick(G, bag); Q.res[r]--; P.res[r]++; ev.push({ t: 'steal', from: q, to: p, r }); }
     };
+    /* On the big map everybody waits long for their turn, so between the turns the others may build and buy cards, one after another
+       from the left of the player who has finished. There is no trade, no bank and no playing cards then, and nobody wins before
+       their own turn. Those who cannot afford anything are not asked, and neither is a computer that has no plans */
+    const rest = () => {
+      while (G.line?.length) { const q = G.line.shift(); if (able(G, q) && !(G.players[q].bot && extra(G, q).t === 'end')) { G.cur = q; G.phase = 'extra'; ev.push({ t: 'extra', p: q }); return; } }
+      G.cur = ((G.line ? G.whose : p) + 1) % G.players.length; G.turn++; G.phase = 'roll'; ev.push({ t: 'turn', p: G.cur });
+    };
+    const done = () => { if (G.phase === 'extra' && !able(G, p)) rest(); };
     const calm = () => { G.phase = G.back || 'main'; G.back = null; G.victims = null; };
 
     switch (a.t) {
       case 'hutir': {
-        need('setupH', 'main'); spots(G, p, 'hutir').includes(a.v) || no('Тут хутір не поставити');
-        if (G.phase === 'main') pay('hutir');
+        need('setupH', 'main', 'extra'); spots(G, p, 'hutir').includes(a.v) || no('Тут хутір не поставити');
+        if (G.phase !== 'setupH') pay('hutir');
         G.owner[a.v] = { p, town: false }; ev.push({ t: 'build', k: 'hutir', p, at: a.v });
         if (G.phase === 'setupH') {
           G.last = a.v; G.phase = 'setupR';
@@ -269,11 +284,11 @@ const Rules = (() => {
             const list = T.verts[a.v].t.filter(t => G.tiles[t].land < 5).map(t => ({ p, tile: t, v: a.v, r: G.tiles[t].land, n: 1 }));
             list.forEach(o => { P.res[o.r]++; }); ev.push({ t: 'gain', hit: [], list });
           }
-        } else awards();
+        } else { awards(); done(); }
         break;
       }
       case 'road': {
-        need('setupR', 'main'); spots(G, p, 'road').includes(a.e) || no('Тут шлях не прокласти');
+        need('setupR', 'main', 'extra'); spots(G, p, 'road').includes(a.e) || no('Тут шлях не прокласти');
         const setup = G.phase === 'setupR';
         if (!setup) { if (G.free > 0) G.free--; else pay('road'); }
         G.roads[a.e] = p; ev.push({ t: 'build', k: 'road', p, at: a.e }); awards();
@@ -283,12 +298,12 @@ const Rules = (() => {
           if (G.step >= 2 * n) { G.cur = 0; G.phase = 'roll'; G.turn = 1; }
           else { G.cur = G.step < n ? G.step : 2 * n - 1 - G.step; G.phase = 'setupH'; }
           ev.push({ t: 'turn', p: G.cur });
-        }
+        } else done();
         break;
       }
       case 'town':
-        need('main'); spots(G, p, 'town').includes(a.v) || no('Містечко постає лише з власного хутора');
-        pay('town'); G.owner[a.v] = { p, town: true }; ev.push({ t: 'build', k: 'town', p, at: a.v });
+        need('main', 'extra'); spots(G, p, 'town').includes(a.v) || no('Містечко постає лише з власного хутора');
+        pay('town'); G.owner[a.v] = { p, town: true }; ev.push({ t: 'build', k: 'town', p, at: a.v }); done();
         break;
       case 'roll': {
         need('roll');
@@ -318,8 +333,8 @@ const Rules = (() => {
       }
       case 'steal': need('steal'); G.victims.includes(a.p) || no('Оберіть сусіда цієї землі'); steal(a.p); calm(); break;
       case 'buy': {
-        need('main'); G.deck.length || no('Картки скінчилися'); pay('card');
-        const k = G.deck.pop(); P.cards.push({ k, turn: G.turn }); ev.push({ t: 'buy', p, k });
+        need('main', 'extra'); G.deck.length || no('Картки скінчилися'); pay('card');
+        const k = G.deck.pop(); P.cards.push({ k, turn: G.turn }); ev.push({ t: 'buy', p, k }); done();
         break;
       }
       case 'play': {
@@ -353,8 +368,9 @@ const Rules = (() => {
         break;
       }
       case 'end':
-        need('main'); G.free = 0; G.played = false; G.dice = null; G.cur = (p + 1) % G.players.length; G.turn++; G.phase = 'roll'; ev.push({ t: 'turn', p: G.cur });
-        break;
+        need('main', 'extra');
+        if (G.phase === 'main') { G.free = 0; G.played = false; G.dice = null; if (G.line) { G.whose = p; G.line = G.players.map((q, i) => (p + 1 + i) % G.players.length).slice(0, -1); } }
+        rest(); break;
       default: no('Невідома дія');
     }
     if (G.turn && G.winner < 0 && score(G, G.cur) >= G.goal && ['main', 'roll'].includes(G.phase)) { G.winner = G.cur; G.phase = 'over'; ev.push({ t: 'win', p: G.cur }); }
@@ -389,6 +405,15 @@ const Rules = (() => {
     if (count(G, p, false) < 5 && spots(G, p, 'road').some(e => roadVal(G, e, p) > 3)) return 'road';
     return spots(G, p, 'town').length ? 'town' : 'card';
   }
+  /* building between the turns: the same plans as in the main part, but only with what is in hand */
+  function extra(G, p) {
+    const P = G.players[p], tw = spots(G, p, 'town'), hs = spots(G, p, 'hutir'), rs = spots(G, p, 'road'), goal = target(G, p);
+    if (tw.length && can(G, p, 'town')) return { t: 'town', v: best(tw, v => vval(G, v, p)) };
+    if (hs.length && can(G, p, 'hutir')) return { t: 'hutir', v: best(hs, v => vval(G, v, p)) };
+    if (goal === 'road' && rs.length && can(G, p, 'road')) { const e = best(rs, x => roadVal(G, x, p)); if (roadVal(G, e, p) > 3) return { t: 'road', e }; }
+    if (can(G, p, 'card') && G.deck.length && (goal === 'card' || sum(P.res) > 7)) return { t: 'buy' };
+    return { t: 'end' };
+  }
   function bot(G, p = actor(G)) {
     const P = G.players[p], T = topo(G.map);
     if (G.phase === 'discard') {
@@ -402,6 +427,7 @@ const Rules = (() => {
       let s = 0; T.tiles[i].v.forEach(v => { const o = G.owner[v]; if (!o) return; const w = pips(G.tiles[i].num) * (o.town ? 2 : 1); s += o.p === p ? -2.2 * w : w * (0.6 + 0.12 * score(G, o.p, true)) + (sum(G.players[o.p].res) ? 0.5 : 0); }); return s - (G.tiles[i].land > 4 ? 1 : 0);
     }) };
     if (G.phase === 'steal') return { t: 'steal', p: best(G.victims, q => score(G, q, true) + 0.2 * sum(G.players[q].res)) };
+    if (G.phase === 'extra') return extra(G, p);
     const ready = k => !G.played && P.cards.some(c => c.k === k && c.turn < G.turn);
     const hurt = T.tiles[G.raider].v.some(v => G.owner[v]?.p === p);
     if (G.phase === 'roll') return ready('guard') && hurt ? { t: 'play', k: 'guard' } : { t: 'roll' };
@@ -446,5 +472,5 @@ const Rules = (() => {
     if (e.t === 'buy' && me !== e.p) return { ...rest };
     return e;
   }
-  return { S, upgrade, view, eventFor, RES, RES_GEN, RES_ACC, LAND, LAND_UA, COST, LIMIT, CARDS, MAPS, topo, newGame, act, bot, actor, score, rates, spots, can, count, roadsOf, longest, pips, sum, wouldAccept };
+  return { S, upgrade, view, eventFor, RES, RES_GEN, RES_ACC, LAND, LAND_UA, COST, LIMIT, CARDS, MAPS, party, able, topo, newGame, act, bot, actor, score, rates, spots, can, count, roadsOf, longest, pips, sum, wouldAccept };
 })();

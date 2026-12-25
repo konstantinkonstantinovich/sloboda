@@ -1,6 +1,6 @@
 # Sloboda
 
-A 3D browser strategy game about settling free land. Two to four players take turns rolling dice, gathering resources, laying roads, founding homesteads, raising stone towns, trading, and driving off a band of Pecheneg raiders. Any seat can be handed to a computer player.
+A 3D browser strategy game about settling free land. Two to six players take turns rolling dice, gathering resources, laying roads, founding homesteads, raising stone towns, trading, and driving off a band of Pecheneg raiders. Any seat can be handed to a computer player.
 
 **[Play in the browser](https://konstantinkonstantinovich.github.io/sloboda/)** (the released version; the interface is in Ukrainian)
 
@@ -16,9 +16,11 @@ The name, world, cards, maps and all models are original. Every model, texture a
 
 | Mode | How it works |
 | --- | --- |
-| Against the computer | you and 1-3 computer opponents |
-| One screen | 2-4 players pass one device around; resources are hidden between turns |
+| Against the computer | you and 1-3 computer opponents, 4-5 in a big party |
+| One screen | 2-4 players, 5-6 in a big party, pass one device around; resources are hidden between turns |
 | Local network | everyone plays on their own phone or computer, connected to the same Wi-Fi |
+
+Every mode has two sizes: a normal party for 2-4 players and a big party for 5-6, see [The big party](#the-big-party).
 
 ### Playing over a local network
 
@@ -77,6 +79,12 @@ Two awards are worth 2 glory each: the longest road (at least 5 segments in a ro
 
 **Cards.** Guardsman (*Дружинник*), Working Bee (*Толока*), Chumak Wagon (*Чумацький віз*), Carolling (*Щедрування*), Kobzar's Song (*Пісня кобзаря*).
 
+### The big party
+
+A separate mode for five or six players (*Велика партія*). It has a land of its own with 30 lands instead of 19, two barrows, 28 numbers, 11 fairs and a deck of 33 cards. Each player has the same number of roads, homesteads and towns as in a normal party.
+
+To shorten the wait, there is **building between the turns**: when a player ends the turn, the others may build and buy cards one after another, starting with the next player. They cannot trade, use the storehouse or play cards then, and a player still wins only on their own turn. The game asks only those who can afford something. On one screen it asks the whole table at once who wants to build. Over the network each player gets up to 30 seconds if the turn timer is on, and *Не питати до мого ходу* skips the questions until the player's own turn.
+
 ### Maps and balance
 
 | Map | Lands |
@@ -85,8 +93,9 @@ Two awards are worth 2 glory each: the longest road (at least 5 segments in a ro
 | Horseshoe (*Підкова*) | 18 |
 | Diagonal (*Навскіс*) | 17 |
 | Great Land (*Велика земля*) | 24 |
+| Wide Steppe (*Широкий степ*), big party only | 30 |
 
-Numbers are placed at random within a few rules: identical numbers never touch, neither do 6 and 8, there are at most two each of 4, 6, 8 and 10 per map, and all resources have similar odds.
+Numbers are placed at random within a few rules: identical numbers never touch, neither do 6 and 8, there are at most two each of 4, 6, 8 and 10 per map (three on the Wide Steppe), and all resources have similar odds.
 
 ### Controls
 

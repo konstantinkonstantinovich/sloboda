@@ -1,6 +1,6 @@
 # Sloboda: notes for Claude
 
-A browser 3D strategy game on three.js for 2-4 players: against the computer, on one screen, or over a local network. Code, comments, documentation and commit messages are in English. The text players see in the game is in Ukrainian.
+A browser 3D strategy game on three.js for 2-4 players, or 5-6 in a big party: against the computer, on one screen, or over a local network. Code, comments, documentation and commit messages are in English. The text players see in the game is in Ukrainian.
 
 ## Commands
 
@@ -34,14 +34,17 @@ Six files are joined into one page, in this order:
 
 - The game state `G` is plain JSON, including the random generator (`G.rng`). Keep classes and functions out of it.
 - The only way to change the state is `Rules.act(G, action)`. It returns a list of events and throws an error with a message for the player when the action is not allowed.
-- Phases: `setupH`, `setupR`, `roll`, `discard`, `raid`, `steal`, `main`, `over`. `Rules.actor(G)` says who acts now. On a seven only the one who rolled discards, but `G.need` still holds a number per player, and saves from before 1.3 may ask several.
+- Phases: `setupH`, `setupR`, `roll`, `discard`, `raid`, `steal`, `main`, `extra`, `over`. `Rules.actor(G)` says who acts now. On a seven only the one who rolled discards, but `G.need` still holds a number per player, and saves from before 1.3 may ask several.
 - `Rules.topo(map)` returns the lands, crossings and borders of a map. The result is cached.
+- A map with `big: true` is a big party: `Rules.party(map)` gives the fewest and most players, the deck gets `more` cards, and `G` has `line` and `whose`. After `end` the phase is `extra`: `G.cur` is the player who may build now, `G.line` those who come after, `G.whose` the one whose turn has ended. `G.turn` grows only when the line is empty. Those who cannot afford anything are skipped, and so are computers without plans. Normal games have neither field and must play move for move as before.
 - `unfair()` defines the number balance: 0 means an even layout. Add any new constraint there and to the tests.
 - `Rules.bot(G)` returns a single next action. The rules must not use any randomness outside `G.rng`.
 
 ### Turn flow (`ui.js`)
 
 `dispatch(action)` → `Rules.act` → `show(event)` one by one with animations → `next()`. The state changes at once while the show is still running, so do not call `draw()` before the player should see the outcome (for example, before the dice stop). `epoch` interrupts the show when the game is closed.
+
+Building between the turns (`extra`) has three faces: with several people on one screen `builders()` asks the whole table once instead of a curtain for each; a single person and network players get a hint with a button that adds them to `hush` until their own turn. `G.cur` is then not the owner of the turn, so do not use it as such.
 
 In a network game `net` is set: `dispatch` sends the action to the server, `heard` receives messages, and `pump` plays the received moves one after another. The client never runs `Rules.act` there and never moves for the computer.
 
@@ -51,6 +54,8 @@ Player names are typed by people: put them into HTML only through `esc()`.
 
 - `room.cjs` owns the real state; `index.cjs` is plain HTTP with server-sent events; `store.cjs` keeps rooms on disk. No dependencies.
 - Offers and the turn clock ("the table" in `room.cjs`) belong to the server only; `rules.js` knows nothing about time. Clients get them in every `game`, `act` and `table` message as time left, never as a date, because clocks of devices differ. A clock stands still while moves are being shown (`SHOW` times) and while nobody is connected.
+- A room has as many seats as its map allows. Switching to a smaller map is refused while the extra seats are taken.
+- Building between the turns has a clock of its own, `BETWEEN` seconds for each player, and only if the room has a turn timer.
 - When the time is up, `timeUp()` rolls, discards, raids or settles through `Rules.bot` and ends the turn. It must never build or buy.
 - What must survive a restart goes into `Room.toJSON()` and `Room.from()`. Call `this.changed()` after every change of a room.
 - Exactly one process may own the rooms: keep `replicas: 1` and `order: stop-first` in `deploy/stack.yml`.
@@ -88,7 +93,7 @@ The manifest and the icons let a phone put the game on its home screen. The serv
 - Keep the band under 60 thousand triangles. Hair and fur are `lock()` (9 triangles), armour is `plate()`, rivets are `bead()`; `sweep()` is for smooth bodies.
 - The riders stand on a ring behind the number (`POSTS`) so that it stays readable, and `circle()` takes them round when the player turns the land. `choose()` keeps them away from `solids`.
 - `World.trample()` and `World.scorch()` change the plants of the occupied land and must restore them exactly. Register new scenery with `solid()`, or pass `flat` to `inst()` for plants.
-- No player colour on the riders: their green and ochre are in `RAID`.
+- No player colour (`PLAYER` in `scene.js`, six of them) on the riders: their green and ochre are in `RAID`.
 
 ### Names used in the code
 

@@ -12,6 +12,8 @@ const PLAYER = [
   { name: 'Cornflower', css: '#1f5ed6', ink: '#fff', hex: 0x1648c4 },
   { name: 'Sunflower', css: '#ffb81c', ink: '#231a04', hex: 0xffa400 },
   { name: 'Plum', css: '#7d2ba6', ink: '#fff', hex: 0x6a1b98 },
+  { name: 'Mallow', css: '#e86aa8', ink: '#2b0718', hex: 0xe2559b },   // the fifth and the sixth play only in a big party
+  { name: 'Frost', css: '#6fe3e6', ink: '#06282b', hex: 0x4fd9de },
 ];
 const RM = matchMedia('(prefers-reduced-motion:reduce)').matches;
 
@@ -780,7 +782,7 @@ class World {
   }
   thinOut() { const k = [0.4, 0.7, 1][this.detail ?? 2]; this.thin?.forEach(({ m, n, crop }) => { m.count = Math.ceil(n * (crop ? (1 + k) / 2 : k)); }); }
   shift() { const c = this.r.domElement; this.cam.setViewOffset(c.clientWidth || innerWidth, c.clientHeight || innerHeight, this.off[0], this.off[1], c.clientWidth || innerWidth, c.clientHeight || innerHeight); this.cam.updateProjectionMatrix(); }
-  homeView() { const [ex, ez] = this.ext, a = this.cam.aspect, t = Math.tan(this.cam.fov * Math.PI / 360), W = ex - 3.7, H = ez - 4, free = clamp(1 - (this.pad[0] + this.pad[1]) / (this.r.domElement.clientHeight || innerHeight), 0.4, 1), d = Math.max(W / (t * a), H * 0.8 / (t * free)) + 3; return { t: new THREE.Vector3(0, 0, 0.6), d: Math.min(d, 128), p: a < 0.8 ? 0.62 : 0.8, a: 0 }; }
+  homeView() { const [ex, ez] = this.ext, a = this.cam.aspect, t = Math.tan(this.cam.fov * Math.PI / 360), W = ex - 3.7, H = ez - 4, free = clamp(1 - (this.pad[0] + this.pad[1]) / (this.r.domElement.clientHeight || innerHeight), 0.4, 1), d = Math.max(W / (t * a), H * 0.8 / (t * free)) + 3; return { t: new THREE.Vector3(0, 0, 0.6 + Math.max(0, ez - 22.5) * 0.25), d: Math.min(d, 128), p: a < 0.8 ? 0.62 : 0.8, a: 0 }; }
   fit(now) { if (!this.T) return; const v = this.homeView(); if (now) { this.fly = null; this.o.target.copy(v.t); this.cam.position.set(Math.sin(v.a) * Math.sin(v.p), Math.cos(v.p), Math.cos(v.a) * Math.sin(v.p)).multiplyScalar(v.d).add(v.t); this.o.update(); } else this.flyTo(v.t, v.d, v.p, 0, 1.1); }
   flyTo(t, d, p, a, dur = 0.9) { const o = this.o, s = new THREE.Spherical().setFromVector3(this.cam.position.clone().sub(o.target)); this.fly = { k: 0, dur, t0: o.target.clone(), t1: t.clone(), d0: s.radius, d1: d ?? s.radius, p0: s.phi, p1: p ?? s.phi, a0: s.theta, a1: a ?? s.theta }; }
   watch(x, z, kind) { // the camera moves in on a construction site, then returns

@@ -18,38 +18,44 @@ const GLYPH = {
 };
 const NAME = { road: 'Шлях', hutir: 'Хутір', town: 'Містечко', card: 'Картка' };
 let W, G = null, busy = false, mode = null, seen = -1, open = false, privacy = true, epoch = 0, net = null, room = null, kind = '', reTrade = null;
+let wish = null; const hush = new Set(); // building between the turns: who asked for the screen, and who does not want to be asked until their own turn
 
 /* ── menu ── */
 const LOOKS = [['auto', 'Авто'], ['best', 'Найчіткіша'], ['light', 'Легка']]; let look; // picture quality, see quality.js
 const TIMES = [[0, 'Без <small>таймера</small>'], [60, '60 <small>секунд</small>'], [90, '90 <small>секунд</small>'], [120, '120 <small>секунд</small>']], timeText = t => (t ? `${t} секунд на хід` : 'без таймера');
-const cfg = { mode: 'hot', name: '', foes: 2, map: 'kolo', goal: 10, time: 90, look: 'auto', seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-']] };
-try { const p = JSON.parse(localStorage.getItem(PREF)); if (p?.seats?.length === 4 && MAPS[p.map]) { Object.assign(cfg, p); if (MAPS[cfg.map].old) cfg.map = 'velyka'; if (!TIMES.some(([t]) => t === cfg.time)) cfg.time = 90; if (!LOOKS.some(([l]) => l === cfg.look)) cfg.look = 'auto'; privacy = p.privacy !== false; Sound.on = p.sound !== false; } } catch {}
+const BIG = Object.keys(MAPS).find(k => MAPS[k].big), BOTS = ['Мотря', 'Остап', 'Соломія', 'Панас', 'Ярина', 'Левко'];
+// big: a party for five or six on its own land; foes and seats are remembered for both sizes
+const cfg = { mode: 'hot', name: '', big: false, foes: 2, bigFoes: 5, map: 'kolo', goal: 10, time: 90, look: 'auto', seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-'], ['Соломія', 'b'], ['Панас', 'b']] };
+try { const p = JSON.parse(localStorage.getItem(PREF)); if (p?.seats?.length >= 4 && MAPS[p.map]) { Object.assign(cfg, p, { seats: p.seats.concat(cfg.seats.slice(p.seats.length)) }); if (MAPS[cfg.map].old || MAPS[cfg.map].big) cfg.map = 'velyka'; if (!TIMES.some(([t]) => t === cfg.time)) cfg.time = 90; if (!LOOKS.some(([l]) => l === cfg.look)) cfg.look = 'auto'; privacy = p.privacy !== false; Sound.on = p.sound !== false; } } catch {}
 const prefs = () => { try { localStorage.setItem(PREF, JSON.stringify({ ...cfg, privacy, sound: Sound.on })); } catch {} };
 const miniMap = rows => `<svg viewBox="-1 -1 ${rows[0].length * 1.73 + 2} ${rows.length * 1.5 + 1.5}" aria-hidden="true">${rows.map((r, j) => [...r].map((c, i) => { if (c !== '#') return ''; const x = 0.87 + i * 1.73 + (j & 1) * 0.87, y = 1 + j * 1.5, f = ['#4f7a3a', '#c98a2b', '#8aa84a', '#b65f38', '#a9c6d1'][(i * 3 + j * 2) % 5]; return `<path fill="${f}" d="${[0, 1, 2, 3, 4, 5].map(k => (k ? 'L' : 'M') + (x + Math.cos((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2) + ' ' + (y + Math.sin((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2)).join('')}Z"/>`; }).join('')).join('')}</svg>`;
 const MODES = { solo: ['Проти комп’ютера', 'ви самі'], hot: ['Один екран', 'по черзі'], net: ['По мережі', 'кожен зі свого пристрою'] };
 const pressed = (list, attr, now) => list.map(([v, text]) => `<button type="button" data-${attr}="${v}" aria-pressed="${v === now}">${text}</button>`).join('');
+const landNow = () => (room ? room.map : cfg.big ? BIG : cfg.map);
 function menu() {
-  const m = cfg.mode, land = room || cfg; $('ver').textContent = 'Версія ' + VERSION;
+  const m = cfg.mode, land = room || cfg, big = !!MAPS[landNow()].big; $('ver').textContent = 'Версія ' + VERSION;
   $('modes').innerHTML = Object.entries(MODES).map(([k, [t, n]]) => `<button type="button" data-mode="${k}" aria-pressed="${m === k}">${GLYPH[k]}<span>${t}</span><small>${n}</small></button>`).join('');
   $('paneSolo').hidden = m !== 'solo'; $('paneHot').hidden = $('privRow').hidden = m !== 'hot'; $('paneNet').hidden = m !== 'net'; $('paneLand').hidden = m === 'net' && (!Link.here || (room && room.you !== room.host));
   if (document.activeElement !== $('soloName')) $('soloName').value = cfg.name;
-  $('foes').innerHTML = pressed([[1, '1 <small>суперник</small>'], [2, '2 <small>суперники</small>'], [3, '3 <small>суперники</small>']], 'f', cfg.foes);
-  $('seats').innerHTML = cfg.seats.map(([n, t], i) => `<div class="seat ${t === '-' ? 'off' : ''}"><i style="background:${PLAYER[i].css}"></i><input id="nm${i}" maxlength="14" autocomplete="off" aria-label="Ім'я гравця ${i + 1}" value="${esc(n)}"><select id="ty${i}" aria-label="Хто керує гравцем ${i + 1}"><option value="h">Людина</option><option value="b">Комп'ютер</option><option value="-">Не грає</option></select></div>`).join('');
-  cfg.seats.forEach(([, t], i) => { $('ty' + i).value = t; $('ty' + i).onchange = e => { cfg.seats[i][1] = e.target.value; e.target.parentNode.classList.toggle('off', e.target.value === '-'); check(); prefs(); }; $('nm' + i).oninput = e => { cfg.seats[i][0] = e.target.value; prefs(); }; });
-  $('maps').innerHTML = Object.entries(MAPS).filter(([, x]) => !x.old).map(([k, x]) => `<button type="button" data-m="${k}" aria-pressed="${land.map === k}">${miniMap(x.rows)}<span>${x.name}</span><small>${x.note}</small></button>`).join('');
+  $('paneParty').hidden = m === 'net' && $('paneLand').hidden; $('party').innerHTML = pressed([[false, 'Звичайна <small>2–4 гравці</small>'], [true, 'Велика <small>5–6 гравців</small>']], 'p', big);
+  $('foes').innerHTML = pressed((big ? [4, 5] : [1, 2, 3]).map(n => [n, `${n} <small>${plural(n, 'суперник', 'суперники', 'суперників')}</small>`]), 'f', big ? cfg.bigFoes : cfg.foes);
+  const seats = cfg.seats.slice(0, big ? 6 : 4); $('seats').innerHTML = seats.map(([n, t], i) => `<div class="seat ${t === '-' ? 'off' : ''}"><i style="background:${PLAYER[i].css}"></i><input id="nm${i}" maxlength="14" autocomplete="off" aria-label="Ім'я гравця ${i + 1}" value="${esc(n)}"><select id="ty${i}" aria-label="Хто керує гравцем ${i + 1}"><option value="h">Людина</option><option value="b">Комп'ютер</option><option value="-">Не грає</option></select></div>`).join('');
+  seats.forEach(([, t], i) => { $('ty' + i).value = t; $('ty' + i).onchange = e => { cfg.seats[i][1] = e.target.value; e.target.parentNode.classList.toggle('off', e.target.value === '-'); check(); prefs(); }; $('nm' + i).oninput = e => { cfg.seats[i][0] = e.target.value; prefs(); }; });
+  $('maps').className = big ? 'bigland' : 'maps'; $('maps').innerHTML = big ? `${miniMap(MAPS[BIG].rows)}<div><b>${MAPS[BIG].name}</b><p>${MAPS[BIG].note}. Коли хтось завершує хід, решта по черзі може будувати й купувати картки, а тоді кубики кидає наступний.</p></div>` : Object.entries(MAPS).filter(([, x]) => !x.old && !x.big).map(([k, x]) => `<button type="button" data-m="${k}" aria-pressed="${land.map === k}">${miniMap(x.rows)}<span>${x.name}</span><small>${x.note}</small></button>`).join('');
   $('goal').innerHTML = pressed([[8, '8 <small>швидко</small>'], [10, '10 <small>звично</small>'], [12, '12 <small>довго</small>']], 'g', land.goal);
   $('paneTime').hidden = m !== 'net'; $('time').innerHTML = pressed(TIMES, 't', land.time ?? 0);
   $('priv').checked = privacy; if (m === 'net') netPane(); check();
 }
 const check = () => {
-  if (!W) return; const m = cfg.mode, n = m === 'hot' ? cfg.seats.filter(s => s[1] !== '-').length : m === 'net' && room ? room.seats.filter(Boolean).length : 2, few = n < 2;
+  if (!W) return; const m = cfg.mode, [least, most] = Rules.party(landNow()), n = m === 'hot' ? cfg.seats.slice(0, most).filter(s => s[1] !== '-').length : m === 'net' && room ? room.seats.filter(Boolean).length : least, few = n < least, want = least > 2 ? `Для великої партії потрібно щонайменше п’ять гравців, зараз ${n}.` : '';
   const s = $('start'); s.disabled = few; s.hidden = m === 'net' && (!Link.here || !!(room && room.you !== room.host)); s.textContent = m === 'net' && !room ? 'Створити кімнату' : 'Почати партію';
-  $('wait').textContent = few ? (m === 'net' ? 'Зачекайте на гравців або додайте комп’ютер.' : 'Потрібно щонайменше два гравці.') : ''; again();
+  $('wait').textContent = few ? (m === 'net' ? `${want} Зачекайте на гравців або додайте комп’ютер.` : want || 'Потрібно щонайменше два гравці.') : ''; again();
 };
 /* the button that returns to an unfinished game */
 const again = () => { const last = Link.here && !room && Link.seats().find(s => s.code !== asked); $('resume').hidden = cfg.mode === 'net' ? !last : cfg.mode === 'hot' ? !saved() || saved().solo : !saved()?.solo; $('resume').textContent = cfg.mode === 'net' ? 'Повернутися до кімнати ' + (last?.code || '') : 'Продовжити збережену'; };
 $('modes').onclick = e => { const b = e.target.closest('[data-mode]'); if (!b || room) { if (b && b.dataset.mode !== 'net') $('wait').textContent = 'Спершу вийдіть із кімнати.'; return; } cfg.mode = b.dataset.mode; menu(); prefs(); };
-$('foes').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { cfg.foes = +b.dataset.f; menu(); prefs(); } };
+$('party').onclick = e => { const b = e.target.closest('[data-p]'); if (!b) return; cfg.big = b.dataset.p === 'true'; prefs(); room ? ask('setup', { map: cfg.big ? BIG : cfg.map }) : menu(); };
+$('foes').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { cfg[cfg.big ? 'bigFoes' : 'foes'] = +b.dataset.f; menu(); prefs(); } };
 $('soloName').oninput = e => { cfg.name = e.target.value; prefs(); };
 
 /* ── rooms ── */
@@ -67,7 +73,7 @@ function netPane() {
 function netList() {
   const el = $('roomList'); if (!el) return; const list = rooms?.rooms || [], hidden = !!rooms?.private;
   $('codeRow').hidden = !hidden; $('roomHead').textContent = hidden ? 'Приєднатися за кодом' : 'Відкриті кімнати';
-  el.innerHTML = rooms?.error ? `<p class="note">${esc(rooms.error)}</p>` : list.map(r => `<div class="room"><i style="background:var(--ink)"></i><div>${esc(r.host || '?')}, кімната ${esc(r.code)}<small>${esc(MAPS[r.map]?.name || '')}, до ${+r.goal} слави, ${timeText(+r.time || 0)}, гравців: ${+r.taken} з 4</small></div><button type="button" class="${r.code === asked ? 'go' : ''}" data-join="${esc(r.code)}">Приєднатися</button></div>`).join('') || `<p class="note">${rooms?.missing ? rooms.missing : !hidden ? 'Поки що немає. Створіть свою або зачекайте, доки її створить хтось інший.' : 'Відкрийте посилання-запрошення, впишіть код або створіть свою кімнату.'}</p>`;
+  el.innerHTML = rooms?.error ? `<p class="note">${esc(rooms.error)}</p>` : list.map(r => `<div class="room"><i style="background:var(--ink)"></i><div>${esc(r.host || '?')}, кімната ${esc(r.code)}<small>${esc(MAPS[r.map]?.name || '')}, до ${+r.goal} слави, ${timeText(+r.time || 0)}, гравців: ${+r.taken} з ${+r.seats || 4}</small></div><button type="button" class="${r.code === asked ? 'go' : ''}" data-join="${esc(r.code)}">Приєднатися</button></div>`).join('') || `<p class="note">${rooms?.missing ? rooms.missing : !hidden ? 'Поки що немає. Створіть свою або зачекайте, доки її створить хтось інший.' : 'Відкрийте посилання-запрошення, впишіть код або створіть свою кімнату.'}</p>`;
 }
 async function netPoll() { clearTimeout(poll); if (cfg.mode === 'net' && Link.here && !G && !$('title').hidden) { const r = await Link.call('rooms'); if (asked && r.rooms && !r.rooms.some(x => x.code === asked)) { const found = await Link.call('rooms/' + asked); if (found.error) r.missing = `Кімната ${esc(asked)}: ${esc(found.error)}`; else r.rooms = [found]; } rooms = r; if (!room && !G) netList(); } poll = setTimeout(netPoll, 2500); }
 let qrFor = '', qrSvg = '';
@@ -130,11 +136,11 @@ $('priv').onchange = e => { privacy = e.target.checked; prefs(); };
 $('howto').onclick = () => rules();
 $('setup').onsubmit = async e => {
   e.preventDefault(); if ($('start').hidden || $('start').disabled) return; Sound.wake(); const m = cfg.mode;
-  if (m === 'net') return room ? ask('start') : enter(await Link.call('rooms', { name: cfg.name, map: cfg.map, goal: cfg.goal, time: cfg.time }));
-  const names = ['Мотря', 'Остап', 'Соломія', 'Панас'].filter(n => n !== cfg.name.trim());
-  const players = m === 'solo' ? [{ name: cfg.name.trim() || 'Ви', color: 0, bot: false }, ...names.slice(0, cfg.foes).map((name, i) => ({ name, color: i + 1, bot: true }))]
-    : cfg.seats.map(([n, t], i) => ({ name: n.trim() || 'Гравець ' + (i + 1), color: i, bot: t === 'b', t })).filter(p => p.t !== '-'); if (players.length < 2) return;
-  begin(Object.assign(Rules.newGame({ map: cfg.map, goal: cfg.goal, players }), { log: [], solo: m === 'solo' }));
+  if (m === 'net') return room ? ask('start') : enter(await Link.call('rooms', { name: cfg.name, map: landNow(), goal: cfg.goal, time: cfg.time }));
+  const map = landNow(), [least, most] = Rules.party(map), names = BOTS.filter(n => n !== cfg.name.trim());
+  const players = m === 'solo' ? [{ name: cfg.name.trim() || 'Ви', color: 0, bot: false }, ...names.slice(0, cfg.big ? cfg.bigFoes : cfg.foes).map((name, i) => ({ name, color: i + 1, bot: true }))]
+    : cfg.seats.slice(0, most).map(([n, t], i) => ({ name: n.trim() || 'Гравець ' + (i + 1), color: i, bot: t === 'b', t })).filter(p => p.t !== '-'); if (players.length < least) return;
+  begin(Object.assign(Rules.newGame({ map, goal: cfg.goal, players }), { log: [], solo: m === 'solo' }));
 };
 const saved = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s?.v === 1 && MAPS[s.map] && s.phase !== 'over' ? Rules.upgrade(s) : null; } catch { return null; } };
 const save = () => { if (net) return; try { G.phase === 'over' ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, JSON.stringify(G)); } catch {} };
@@ -142,7 +148,7 @@ $('resume').onclick = () => { Sound.wake(); if (cfg.mode === 'net') return enter
 
 function begin(g) {
   look?.settle(1.5); // the first frames of a new land say nothing about the speed of the device
-  G = g; epoch++; busy = false; mode = null; seen = -1; open = false; W.idle = false; W.homeSave = null; W.dshow = 0; $('title').hidden = true; $('hud').hidden = false; draw(); W.setGame(G); size(); toast(''); save(); next();
+  G = g; epoch++; busy = false; mode = null; seen = -1; wish = null; hush.clear(); open = false; W.idle = false; W.homeSave = null; W.dshow = 0; $('title').hidden = true; $('hud').hidden = false; draw(); W.setGame(G); size(); toast(''); save(); next();
 }
 function toMenu() { if (net) quit(false); leaveTable(); menu(); }
 function leaveTable() { epoch++; G = null; busy = false; W.anims.clear(); W.clearMarks(); W.dshow = 0; $('dlg').close(); $('hud').hidden = true; $('title').hidden = false; hint(''); toast(''); offers(); tick(); demo(); }
@@ -158,19 +164,19 @@ function viewer() { if (net) return net.me; const h = humans(); if (h.length ===
 function draw() {
   if (!G) return; const setup = G.turn === 0; if ($('bar').hidden !== setup) { $('bar').hidden = setup; if (!setup) requestAnimationFrame(() => G && size()); }
   const a = Rules.actor(G), me = viewer(), c = col(a), R = document.documentElement.style; R.setProperty('--me', c.css); R.setProperty('--meink', c.ink);
-  $('players').innerHTML = G.players.map((p, i) => { const k = col(i), t = Rules.score(G, i, i !== me); return `<div class="pl ${i === a ? 'on' : ''} ${net && !net.crowd?.[i]?.online ? 'off' : ''}" id="pl${i}" style="--c:${k.css};--ci:${k.ink}" title="${esc(p.name)}"><div class="sc" aria-label="Слава">${t}</div><div><div class="nm">${esc(p.name)}</div><div class="st"><span title="Ресурси в руці"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 8l8-4 8 4v9l-8 4-8-4z"/></svg><b>${sum(p.res)}</b></span><span class="opt" title="Картки">${GLYPH.card}<b>${p.cards.length}</b></span><span title="Найдовший шлях" class="${G.long === i ? 'has' : 'opt opt2'}">${GLYPH.road}<b>${p.road}</b></span><span title="Зіграні дружинники" class="${G.guard === i ? 'has' : 'opt opt2'}">${GLYPH.guard}<b>${p.guards}</b></span></div></div></div>`; }).join('');
-  const P = me >= 0 ? G.players[me] : null, mine = me === a && !busy, main = mine && G.phase === 'main' && G.cur === me && !G.free;
+  $('players').classList.toggle('many', G.players.length > 4); $('players').innerHTML = G.players.map((p, i) => { const k = col(i), t = Rules.score(G, i, i !== me); return `<div class="pl ${i === a ? 'on' : ''} ${net && !net.crowd?.[i]?.online ? 'off' : ''}" id="pl${i}" style="--c:${k.css};--ci:${k.ink}" title="${esc(p.name)}"><div class="sc" aria-label="Слава">${t}</div><div><div class="nm">${esc(p.name)}</div><div class="st"><span title="Ресурси в руці"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 8l8-4 8 4v9l-8 4-8-4z"/></svg><b>${sum(p.res)}</b></span><span class="opt" title="Картки">${GLYPH.card}<b>${p.cards.length}</b></span><span title="Найдовший шлях" class="${G.long === i ? 'has' : 'opt opt2'}">${GLYPH.road}<b>${p.road}</b></span><span title="Зіграні дружинники" class="${G.guard === i ? 'has' : 'opt opt2'}">${GLYPH.guard}<b>${p.guards}</b></span></div></div></div>`; }).join('');
+  const P = me >= 0 ? G.players[me] : null, mine = me === a && !busy, main = mine && G.phase === 'main' && G.cur === me && !G.free, between = G.phase === 'extra', lay = main || (mine && between);
   $('hand').innerHTML = P ? P.res.map((n, i) => `<div class="${n ? '' : 'zero'}" id="hr${i}">${iconSVG(i)}<b>${n}</b>${RES[i]}</div>`).join('') : `<p>${G.players[a].bot ? 'Ходить ' + esc(G.players[a].name) + ', керує комп’ютер.' : 'Ресурси приховано.'}</p>`;
   $('builds').innerHTML = ['road', 'hutir', 'town', 'card'].map(k => {
     const left = k === 'card' ? G.deck.length : LIMIT[k] - (k === 'road' ? Rules.roadsOf(G, Math.max(0, me)) : Rules.count(G, Math.max(0, me), k === 'town'));
-    const ok = main && Rules.can(G, me, k) && (k === 'card' ? G.deck.length : Rules.spots(G, me, k).length);
+    const ok = lay && Rules.can(G, me, k) && (k === 'card' ? G.deck.length : Rules.spots(G, me, k).length);
     // one icon per unit of the price: in colour when the player has it, grey when it is missing
     const cost = COST[k].map((n, i) => Array.from({ length: n }, (_, u) => `<span class="unit ${P && P.res[i] <= u ? 'lack' : ''}">${iconSVG(i)}</span>`).join('')).join('');
     const lack = P ? COST[k].map((n, i) => Math.max(0, n - P.res[i])) : [], miss = sum(lack) ? '. Бракує: ' + list(lack) : '';
     return `<button data-b="${k}" ${ok ? '' : 'disabled'} aria-pressed="${mode === k}" aria-label="${NAME[k]}: ${COST[k].map((n, i) => (n ? n + ' ' + RES[i] : '')).filter(Boolean).join(', ')}${miss}">${GLYPH[k]}<span>${NAME[k]}</span><span class="cost">${cost}</span>${me >= 0 ? `<span class="n" title="Залишилось">${left}</span>` : ''}</button>`;
   }).join('') + `<button data-b="swap" ${P && sum(P.res) && (main || (net && G.cur !== me && G.phase !== 'over')) ? '' : 'disabled'}>${GLYPH.swap}<span>Обмін</span><span class="cost"></span></button><button data-b="mine" ${P && P.cards.length ? '' : 'disabled'}>${GLYPH.hand}<span>Мої картки</span><span class="cost">${P ? P.cards.length : ''}</span></button>`;
-  const M = $('main'), hum = me === a; M.disabled = G.phase !== 'over' && !(hum && !busy && !mode && ['roll', 'main'].includes(G.phase) && !G.free);
-  M.innerHTML = net && !hum && G.phase !== 'over' ? `Ходить<br> ${esc(G.players[a].name)}` : G.phase === 'over' ? 'Нова<br> партія' : G.phase === 'roll' ? 'Кинути<br> кубики' : G.phase === 'main' && hum ? 'Завершити<br> хід' : 'Зачекайте'; if (G.dice && !['roll', 'over'].includes(G.phase)) M.innerHTML += `<small>випало ${sum(G.dice)}</small>`; if (net) offers();
+  const M = $('main'), hum = me === a; M.disabled = G.phase !== 'over' && !(hum && !busy && !mode && ['roll', 'main', 'extra'].includes(G.phase) && !G.free);
+  M.innerHTML = net && !hum && G.phase !== 'over' ? `${between ? 'Будує' : 'Ходить'}<br> ${esc(G.players[a].name)}` : G.phase === 'over' ? 'Нова<br> партія' : G.phase === 'roll' ? 'Кинути<br> кубики' : G.phase === 'main' && hum ? 'Завершити<br> хід' : between && hum ? 'Далі' : 'Зачекайте'; if (G.dice && !['roll', 'over'].includes(G.phase)) M.innerHTML += `<small>випало ${sum(G.dice)}</small>`; if (net) offers();
 }
 let tt; function toast(html, ms = 3600) { clearTimeout(tt); $('toast').innerHTML = html; if (html) tt = setTimeout(() => { $('toast').innerHTML = ''; }, ms); }
 const log = (p, text) => { (G.log ||= []).push([p, text]); if (G.log.length > 120) G.log.shift(); };
@@ -190,7 +196,7 @@ function lines(e) {
     case 'play': return [[e.p, `грає картку «${CARDS[e.k].name}»`]];
     case 'bank': return [[e.p, `міняє в коморі ${e.r} ${Rules.RES_GEN[e.give]} на ${Rules.RES_ACC[e.get]}`]];
     case 'trade': return [[e.p, `віддає ${list(e.give)} і отримує ${list(e.get)} від гравця ${n(e.with)}`]];
-    case 'late': return [[e.p, 'не встигає, хід завершує гра']];
+    case 'late': return [[e.p, e.between ? 'не встигає збудувати щось між ходами' : 'не встигає, хід завершує гра']];
     case 'award': return e.p >= 0 ? [[e.p, e.k === 'long' ? 'має найдовший шлях: +2 слави' : 'здобуває звання «Захисник краю»: +2 слави']] : [];
     default: return [];
   }
@@ -198,7 +204,7 @@ function lines(e) {
 const record = e => lines(e).forEach(([p, t]) => log(p, t));
 const tell = e => { const l = lines(e)[0]; if (l) say(...l); };
 function say(p, text, html) { toast(html || `<b>${esc(G.players[p].name)}</b> ${esc(text)}`); }
-function hint(text, cancel) { $('hint').hidden = !text; $('hint').firstElementChild.textContent = text || ''; $('cancel').hidden = !cancel; $('hint').style.paddingRight = cancel ? '' : '16px'; }
+function hint(text, cancel, pass) { $('pass').hidden = !pass; $('hint').hidden = !text; $('hint').firstElementChild.textContent = text || ''; $('cancel').hidden = !cancel; $('hint').style.paddingRight = cancel || pass ? '' : '16px'; }
 
 /* ── choosing a spot ── */
 const ASK = { hutir: 'Оберіть перехрестя для хутора', road: 'Оберіть межу для шляху', town: 'Оберіть хутір, що стане містечком', raid: 'На яку землю прогнати печенігів?' };
@@ -214,14 +220,16 @@ function place(i) { const id = W.marks[i]?.id, k = mode; if (id === undefined) r
     if (e.pointerType === 'touch' && W.hot !== i) { W.hot = i; hint('Торкніться ще раз, щоб підтвердити', !$('cancel').hidden); return; } cv.style.cursor = ''; place(i);
   });
 }
-$('cancel').onclick = () => { stopChoose(); draw(); };
+const unchoose = () => { stopChoose(); draw(); if (G.phase === 'extra') act(); };
+$('cancel').onclick = unchoose;
+$('pass').onclick = () => { if (busy || G?.phase !== 'extra') return; hush.add(G.cur); dispatch({ t: 'end' }); };
 addEventListener('keydown', e => {
   if (!G || $('hud').hidden || document.querySelector('dialog[open]') || /INPUT|SELECT/.test(e.target.tagName)) return;
   if (mode) { const n = W.marks.length; if (/^Arrow(Right|Down)$/.test(e.key)) { W.hot = (W.hot + 1) % n; e.preventDefault(); } else if (/^Arrow(Left|Up)$/.test(e.key)) { W.hot = (W.hot - 1 + n) % n; e.preventDefault(); } else if (e.key === 'Enter' && W.hot >= 0) { e.preventDefault(); place(W.hot); } else if (e.key === 'Escape' && !$('cancel').hidden) $('cancel').click(); return; }
   if (e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('main').click(); }
   const k = { 1: 'road', 2: 'hutir', 3: 'town', 4: 'card', 5: 'swap', 6: 'mine' }[e.key]; if (k) $('builds').querySelector(`[data-b=${k}]`).click();
 });
-$('builds').onclick = e => { const k = e.target.closest('button')?.dataset.b; if (!k || (busy && !(net && k === 'swap' && G.cur !== net.me))) return; if (k === 'swap') return trade(); if (k === 'mine') return cards(); if (mode === k) { stopChoose(); return draw(); } if (k === 'card') { stopChoose(); return dispatch({ t: 'buy' }); } stopChoose(); choose(k, true); };
+$('builds').onclick = e => { const k = e.target.closest('button')?.dataset.b; if (!k || (busy && !(net && k === 'swap' && G.cur !== net.me))) return; if (k === 'swap') return trade(); if (k === 'mine') return cards(); if (mode === k) return unchoose(); if (k === 'card') { stopChoose(); return dispatch({ t: 'buy' }); } stopChoose(); choose(k, true); };
 $('main').onclick = () => { if (busy || !G || $('main').disabled) return; if (G.phase === 'over') return toMenu(); Sound.wake(); dispatch({ t: G.phase === 'roll' ? 'roll' : 'end' }); };
 
 /* ── actions and how they are shown ── */
@@ -257,7 +265,7 @@ async function show(e) {
   else if (e.t === 'take') { let k = 0; e.res.forEach((n, i) => { while (n--) flyRes(i, { x: innerWidth / 2, y: innerHeight / 2 }, slot(e.p, i), 120 * k++); }); await wait(900); draw(); }
   else if (e.t === 'bank') { flyRes(e.get, { x: innerWidth / 2, y: innerHeight * 0.6 }, slot(e.p, e.get)); tell(e); draw(); await wait(700); }
   else if (e.t === 'trade') { tell(e); e.get.forEach((n, i) => { while (n--) flyRes(i, cen($('pl' + e.with)), slot(e.p, i)); }); e.give.forEach((n, i) => { while (n--) flyRes(i, cen($('pl' + e.p)), $('pl' + e.with), 150); }); await wait(900); draw(); }
-  else if (e.t === 'late') { if (e.p === net?.me) { if ($('dlg').open && ['trade', 'discard', 'victim', 'cards'].includes(kind)) $('dlg').close(); stopChoose(); toast('Час вийшов: гра завершує ваш хід'); } else tell(e); await wait(800); }
+  else if (e.t === 'late') { if (e.p === net?.me) { if ($('dlg').open && ['trade', 'discard', 'victim', 'cards'].includes(kind)) $('dlg').close(); stopChoose(); toast(e.between ? 'Час на будівництво вийшов' : 'Час вийшов: гра завершує ваш хід'); } else tell(e); await wait(800); }
   else if (e.t === 'award') { tell(e); draw(); await wait(1100); }
   else if (e.t === 'win') { Sound.play('win'); draw(); }
 }
@@ -265,7 +273,16 @@ async function show(e) {
 /* ── whose turn it is ── */
 async function next() {
   const me = epoch; stopChoose(); draw(); if (G.phase === 'over') return finale(); if (net) return netNext(); const a = Rules.actor(G), P = G.players[a];
+  if (G.phase === 'roll') hush.delete(a);
   if (P.bot) { stopChoose(); await wait(G.phase === 'roll' ? 650 : 380); if (epoch === me && !busy && G && G.players[Rules.actor(G)].bot) dispatch(Rules.bot(G)); return; }
+  if (G.phase === 'extra') { // building between the turns: one question for the whole table instead of a curtain for everybody
+    if (hush.has(a)) return dispatch({ t: 'end' });
+    if (humans().length > 1) {
+      if (wish?.turn !== G.turn || (wish.p >= 0 && wish.p !== a && !G.line.includes(wish.p))) { open = false; draw(); const p = await builders([a, ...G.line.filter(q => !G.players[q].bot && Rules.able(G, q))]); if (epoch !== me) return; wish = { turn: G.turn, p }; }
+      if (wish.p !== a) return dispatch({ t: 'end' });
+    } else if (seen !== a) Sound.play('turn');
+    seen = a;
+  }
   if (seen !== a) {
     open = false; seen = a; stopChoose();
     if (privacy && humans().length > 1 && G.turn > 0) { draw(); await curtain(a, G.phase === 'discard'); if (epoch !== me) return; } else { toast(`Хід: <b>${esc(P.name)}</b>`); } Sound.play('turn');
@@ -276,13 +293,21 @@ async function next() {
 function netNext() {
   const a = Rules.actor(G), me = net.me; open = true;
   if (G.phase === 'discard') { if (G.need[me] > 0) { if (kind !== 'discard' || !$('dlg').open) discard(me); } else hint(`Чекаємо, поки ${G.players[a].name} віддасть половину ресурсів`); return; }
+  if (G.phase === 'roll') hush.delete(a);
+  if (G.phase === 'extra') { seen = a; if (a !== me) return; if (hush.has(me)) return dispatch({ t: 'end' }); if (net.asked !== G.turn) { net.asked = G.turn; Sound.play('turn'); navigator.vibrate?.(30); } return act(); }
   if (seen !== a || (seen === a && a === me && net.told !== G.turn)) { seen = a; net.told = G.turn; toast(a === me ? '<b>Ваш хід</b>' : `Хід: <b>${esc(G.players[a].name)}</b>`); if (a === me) { Sound.play('turn'); navigator.vibrate?.(60); } }
   if (a === me) act();
 }
 /* offers the active player what the phase calls for */
 function act() {
   const a = Rules.actor(G);
-  if (G.phase === 'setupH') choose('hutir'); else if (G.phase === 'setupR') choose('road'); else if (G.phase === 'raid') choose('raid'); else if (G.phase === 'steal') victim(); else if (G.phase === 'discard') discard(a); else if (G.free > 0) choose('road');
+  if (G.phase === 'setupH') choose('hutir'); else if (G.phase === 'setupR') choose('road'); else if (G.phase === 'raid') choose('raid'); else if (G.phase === 'steal') victim(); else if (G.phase === 'discard') discard(a); else if (G.free > 0) choose('road'); else if (G.phase === 'extra') hint('Між ходами можна будувати й купувати картки', false, !!net || humans().length < 2);
+}
+/* one screen, building between the turns: whoever wants to build presses their own name */
+function builders(list) {
+  const d = $('curtain'); document.documentElement.style.setProperty('--me', 'var(--ink)'); document.documentElement.style.setProperty('--meink', '#fff');
+  d.innerHTML = `<h2>Хто будує між ходами?</h2><p>Хід завершено: ${esc(G.players[G.whose].name)}. Візьміть екран і натисніть своє ім’я, щоб побачити ресурси.</p><div class="who">${list.map(q => `<button data-q="${q}" style="--c:${col(q).css};--ci:${col(q).ink}">${esc(G.players[q].name)}</button>`).join('')}<button data-q="-1" class="none">Ніхто, граємо далі</button></div>`;
+  d.oncancel = e => e.preventDefault(); d.showModal(); return new Promise(r => { d.querySelectorAll('button').forEach(b => { b.onclick = () => { d.close(); Sound.wake(); r(+b.dataset.q); }; }); });
 }
 function curtain(p, storm) {
   const d = $('curtain'), c = col(p); document.documentElement.style.setProperty('--me', c.css); document.documentElement.style.setProperty('--meink', c.ink);
@@ -321,11 +346,11 @@ const draft = { give: [0, 0, 0, 0, 0], get: [0, 0, 0, 0, 0] };
 function tradeNet() {
   if (G.cur === net.me) { stopChoose(); draw(); } let refused = '';
   const re = () => {
-    const me = net.me, P = G.players[me], mine = G.cur === me, to = G.players[G.cur], { give, get } = draft, t = net.table, max = mine ? t.limits.mine : t.limits.others, left = Math.max(0, max - (t.made[me] || 0));
+    const me = net.me, P = G.players[me], soon = G.phase === 'extra', turn = soon ? (G.whose + 1) % G.players.length : G.cur, mine = turn === me, to = G.players[turn], { give, get } = draft, t = net.table, max = mine ? t.limits.mine : t.limits.others, left = Math.max(0, max - (t.made[me] || 0));
     give.forEach((n, i) => { give[i] = Math.min(n, P.res[i]); }); const r = Rules.rates(G, me), bank = mine && G.phase === 'main' && !busy && bankDeal(give, get, r), ready = left && G.phase === 'main' && sum(give) && sum(get), waiting = t.offers.filter(o => o.from !== me && !(me in o.answers)).length;
     const note = refused || (!left ? 'на цей хід пропозиції вичерпано' : G.phase !== 'main' ? 'пропонувати можна після кидка кубиків' : mine ? `пропозицій на цей хід: ${left} з ${max}` : 'одна пропозиція за чужий хід');
-    const d = dialog(`<h2>Обмін</h2>${waiting ? `<div class="deal"><i></i><div>Вам пропонують обмін</div><button data-x>Переглянути</button></div>` : ''}${mine ? '' : `<p>Зараз ходить ${esc(to.name)}, тож обмін можливий лише з цим гравцем. Ресурсів на руках: ${sum(to.res)}.</p>`}<h3>Віддаєте</h3>${steppers('g', give, i => (get[i] ? 0 : P.res[i]), i => 'з ' + P.res[i])}<h3>Отримуєте</h3>${steppers('t', get, i => (give[i] ? 0 : 9))}
-      <h3>З ким</h3>${mine ? bankRow(r, bank) : ''}<div class="deal"><i style="background:${mine ? 'var(--line)' : col(G.cur).css}"></i><div>${mine ? 'Усі гравці' : esc(to.name)}<small role="status">${esc(note)}</small></div><button id="propose" class="go" ${ready ? '' : 'disabled'}>Запропонувати</button></div><div class="acts"><button data-x>Закрити</button></div>`, false, 'trade');
+    const d = dialog(`<h2>Обмін</h2>${waiting ? `<div class="deal"><i></i><div>Вам пропонують обмін</div><button data-x>Переглянути</button></div>` : ''}${mine ? '' : `<p>${soon ? 'Наступним' : 'Зараз'} ходить ${esc(to.name)}, тож обмін можливий лише з цим гравцем. Ресурсів на руках: ${sum(to.res)}.</p>`}<h3>Віддаєте</h3>${steppers('g', give, i => (get[i] ? 0 : P.res[i]), i => 'з ' + P.res[i])}<h3>Отримуєте</h3>${steppers('t', get, i => (give[i] ? 0 : 9))}
+      <h3>З ким</h3>${mine ? bankRow(r, bank) : ''}<div class="deal"><i style="background:${mine ? 'var(--line)' : col(turn).css}"></i><div>${mine ? 'Усі гравці' : esc(to.name)}<small role="status">${esc(note)}</small></div><button id="propose" class="go" ${ready ? '' : 'disabled'}>Запропонувати</button></div><div class="acts"><button data-x>Закрити</button></div>`, false, 'trade');
     reTrade = re; const step = () => { refused = ''; re(); }; onStep(d, 'g', give, step); onStep(d, 't', get, step); const clear = () => { give.fill(0); get.fill(0); };
     $('propose').onclick = async () => { $('propose').disabled = true; const a = await net.do('offer', { give, get }); if (a.error) { refused = a.error; if (kind === 'trade' && d.open) re(); return; } clear(); if (kind === 'trade') d.close(); };
     if (mine) d.querySelector('[data-w=bank]').onclick = () => { d.close(); clear(); dispatch(bank); };
@@ -358,7 +383,7 @@ function tick() {
   const t = G && net?.table, c = G?.phase !== 'over' && t?.clock, el = $('clock'); el.hidden = !c; if (!t) return; const gone = performance.now() - t.got;
   document.querySelectorAll('#offers .offer').forEach(x => { const o = t.offers.find(q => q.id === +x.dataset.id); if (o) x.querySelector('time').textContent = clockText(Math.max(0, o.left - gone)); });
   if (!c) return; const left = Math.max(0, c.left - Math.max(0, gone - c.hold)), s = Math.ceil(left / 1000), mine = c.p === net.me, late = s <= 10;
-  el.style.setProperty('--c', col(c.p).css); el.style.setProperty('--part', Math.min(1, left / c.total)); el.classList.toggle('late', late); el.querySelector('b').textContent = clockText(left); el.querySelector('span').textContent = mine ? 'Ваш хід' : G.players[c.p].name;
+  el.style.setProperty('--c', col(c.p).css); el.style.setProperty('--part', Math.min(1, left / c.total)); el.classList.toggle('late', late); el.querySelector('b').textContent = clockText(left); el.querySelector('span').textContent = mine ? (G.phase === 'extra' ? 'Ви будуєте' : 'Ваш хід') : G.players[c.p].name;
   if (late && mine && s && beat !== s) Sound.play('tick'); if (s === 10 && beat !== 10 && mine) toast('Лишилося 10 секунд'); beat = s;
 }
 setInterval(tick, 250);
@@ -380,6 +405,7 @@ function rules() {
   <h3>Печеніги</h3><p>Хто кинув 7 і має понад 7 ресурсів, віддає половину; інші не втрачають нічого. Потім він проганяє печенігів на іншу землю й забирає один ресурс у когось із її сусідів. Дружинник робить те саме без втрат. Загарбана земля не родить, доки їх не проженуть.</p>
   <h3>Обмін</h3><p>У коморі чотири однакові ресурси міняють на один. Хутір біля ярмарку знижує ціну до 3 : 1 або 2 : 1. Із гравцями домовляйтеся вільно, але міняється завжди той, хто ходить.</p>
   <h3>Гра по мережі</h3><p>Той, хто ходить, може зробити три пропозиції за хід усім гравцям. Решта може раз за хід запропонувати обмін йому. Пропозиція діє 30 секунд. Якщо в кімнаті ввімкнено таймер, кожна додає до ходу 15 секунд, разом не більше 45. Коли час вийде, гра зробить лише обов’язкове й передасть хід далі.</p>
+  <h3>Велика партія</h3><p>Для п’яти або шести гравців на 30 землях. Коли хтось завершує хід, решта по черзі, починаючи з наступного, може будувати й купувати картки. Обмінів, комори й зіграних карток тоді немає, а перемогти можна лише у свій хід. Гра питає тільки тих, кому на щось вистачає; кнопка «Не питати до мого ходу» пропускає всі такі запити.</p>
   <h3>Додаткова слава</h3><p>+2 за найдовший шлях, від 5 відрізків поспіль. +2 за звання «Захисник краю», від 3 зіграних дружинників.</p>
   <h3>Керування</h3><p>Перетягуйте, щоб обертати землю, коліщатком або двома пальцями наближайте, правою кнопкою зсувайте. Клавіші: пробіл кидає кубики й завершує хід, 1–6 відповідають кнопкам унизу, стрілки та Enter обирають місце.</p>
   <div class="acts"><button data-x class="go">Зрозуміло</button></div>`);

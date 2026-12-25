@@ -47,7 +47,7 @@ function createServer({ pace = 1, second = 1000, dataDir = '', publicUrl = '', p
   const busy = limiter(600, 60e3), search = limiter(60, 60e3), create = limiter(20, 600e3);
   const address = req => (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress;
   const allow = (rule, req) => { if (limits && !rule(address(req))) throw new Fail('Забагато запитів, зачекайте хвилину', 429); };
-  const about = r => ({ code: r.code, host: r.seats[r.host]?.name, map: r.map, goal: r.goal, time: r.time, taken: r.seats.filter(Boolean).length }), open = r => !r.G && r.seats.includes(null);
+  const about = r => ({ code: r.code, host: r.seats[r.host]?.name, map: r.map, goal: r.goal, time: r.time, taken: r.seats.filter(Boolean).length, seats: r.seats.length }), open = r => !r.G && r.seats.includes(null);
   const foreign = req => { try { return new URL(req.headers.origin).host !== req.headers.host; } catch { return true; } };
   const json = (res, code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   const read = req => new Promise((ok, no) => {
