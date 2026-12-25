@@ -7,7 +7,7 @@ THREE=https://cdn.jsdelivr.net/npm/three@0.170.0
 # check the syntax before assembling
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 version=$(node -p "require('./package.json').version")
-cat src/scene.js src/net.js src/ui.js | sed "s/__VERSION__/$version/" > "$tmp/app.mjs"
+cat src/scene.js src/raider.js src/net.js src/ui.js | sed "s/__VERSION__/$version/" > "$tmp/app.mjs"
 node --check src/rules.js
 node --check "$tmp/app.mjs"
 

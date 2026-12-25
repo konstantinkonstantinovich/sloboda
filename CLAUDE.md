@@ -21,12 +21,13 @@ A browser 3D strategy game on three.js for 2-4 players: against the computer, on
 
 ## Structure
 
-Four files are joined into one page, in this order:
+Five files are joined into one page, in this order:
 
 1. `src/rules.js`: a classic script exposing the global `Rules`. It touches neither the DOM nor three.js, so it also runs in Node.
 2. `src/scene.js`: an ES module with the `World` class, the `Sound` object and shared data (`PLAYER`, `iconSVG`).
-3. `src/net.js`: the `Link` class, the browser side of network play. Same module.
-4. `src/ui.js`: the end of the same module, so it sees everything above. All of its code sits inside a `{ }` block.
+3. `src/raider.js`: the sculpting helpers and the `Band` class, the three Pecheneg riders. Same module.
+4. `src/net.js`: the `Link` class, the browser side of network play. Same module.
+5. `src/ui.js`: the end of the same module, so it sees everything above. All of its code sits inside a `{ }` block.
 
 ### Rules (`rules.js`)
 
@@ -70,6 +71,14 @@ Player names are typed by people: put them into HTML only through `esc()`.
 - Shadows update only while `this.dirty > 0`. When something moves, set `this.dirty = 2`.
 - Animate with `this.anim(duration, fn)`, which respects `this.speed`. Do not use `setTimeout` for motion.
 
+### The band (`raider.js`)
+
+- The three riders are one skinned mesh: every part belongs to one bone, so the whole band is a single draw call. Move bones, never add separate meshes.
+- Keep the band under 60 thousand triangles. Hair and fur are `lock()` (9 triangles), armour is `plate()`, rivets are `bead()`; `sweep()` is for smooth bodies.
+- The riders stand on a ring behind the number (`POSTS`) so that it stays readable, and `circle()` takes them round when the player turns the land. `choose()` keeps them away from `solids`.
+- `World.trample()` and `World.scorch()` change the plants of the occupied land and must restore them exactly. Register new scenery with `solid()`, or pass `flat` to `inst()` for plants.
+- No player colour on the riders: their green and ochre are in `RAID`.
+
 ### Names used in the code
 
 | Name | Meaning |
@@ -78,7 +87,7 @@ Player names are typed by people: put them into HTML only through `esc()`.
 | `town` | stone town, worth 2 glory |
 | `khata`, `komora` | the cottage and the log storehouse inside a homestead |
 | `barrow` | the land without a number |
-| `raider`, `raid` | the Pecheneg and the act of moving him |
+| `raider`, `raid` | the band of Pechenegs and the act of moving it |
 | `guard` | the Guardsman card and the Defender of the Land award |
 | `toloka`, `wagon`, `carol`, `bard` | the other cards |
 

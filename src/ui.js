@@ -181,7 +181,7 @@ function lines(e) {
     case 'dice': return [[e.p ?? G.cur, 'кидає кубики: ' + sum(e.d)]];
     case 'gain': { const by = {}; e.list.forEach(o => { (by[o.p] ||= [0, 0, 0, 0, 0])[o.r] += o.n; }); return Object.entries(by).map(([p, r]) => [+p, 'отримує ' + list(r)]); }
     case 'seven': return [[e.p ?? G.cur, 'накликає набіг']];
-    case 'raid': return [[e.p, 'проганяє печеніга на іншу землю']];
+    case 'raid': return [[e.p, 'проганяє печенігів на іншу землю']];
     case 'steal': return [[e.to, `забирає ресурс у гравця ${n(e.from)}`]];
     case 'discard': return [[e.p, `втрачає ${e.n} ${plural(e.n, 'ресурс', 'ресурси', 'ресурсів')} через набіг`]];
     case 'buy': return [[e.p, 'купує картку']];
@@ -199,7 +199,7 @@ function say(p, text, html) { toast(html || `<b>${esc(G.players[p].name)}</b> ${
 function hint(text, cancel) { $('hint').hidden = !text; $('hint').firstElementChild.textContent = text || ''; $('cancel').hidden = !cancel; $('hint').style.paddingRight = cancel ? '' : '16px'; }
 
 /* ── choosing a spot ── */
-const ASK = { hutir: 'Оберіть перехрестя для хутора', road: 'Оберіть межу для шляху', town: 'Оберіть хутір, що стане містечком', raid: 'На яку землю прогнати печеніга?' };
+const ASK = { hutir: 'Оберіть перехрестя для хутора', road: 'Оберіть межу для шляху', town: 'Оберіть хутір, що стане містечком', raid: 'На яку землю прогнати печенігів?' };
 function choose(k, cancel) { mode = k; W.setMarks(k, Rules.spots(G, G.cur, k), k === 'raid' ? -1 : G.players[G.cur].color); hint(ASK[k] + (G.free > 0 && k === 'road' ? `, безкоштовно ще ${G.free}` : ''), cancel); draw(); }
 function stopChoose() { mode = null; W.clearMarks(); hint(''); }
 function place(i) { const id = W.marks[i]?.id, k = mode; if (id === undefined) return; stopChoose(); dispatch(k === 'road' ? { t: 'road', e: id } : k === 'raid' ? { t: 'raid', tile: id } : { t: k, v: id }); }
@@ -245,8 +245,8 @@ async function show(e) {
   else if (e.t === 'gain') {
     if (e.hit.length) W.glow(e.hit.filter(h => !h.blocked).map(h => h.tile)); let k = 0;
     e.list.forEach(o => { const t = T.tiles[o.tile], s = W.project(t.x, 1.4, t.z); for (let i = 0; i < o.n; i++) flyRes(o.r, s, slot(o.p, o.r), 90 * k++); });
-    if (e.hit.some(h => h.blocked)) toast('Цю землю тримає печеніг: врожаю немає'); else if (e.hit.length && !e.list.length) toast('На цих землях ще ніхто не живе'); if (k) { await wait(900 + 90 * k); } draw();
-  } else if (e.t === 'seven') { toast('Випало 7: <b>печеніг</b> рушає в набіг'); Sound.play('horn'); await wait(700); }
+    if (e.hit.some(h => h.blocked)) toast('Цю землю тримають печеніги: врожаю немає'); else if (e.hit.length && !e.list.length) toast('На цих землях ще ніхто не живе'); if (k) { await wait(900 + 90 * k); } draw();
+  } else if (e.t === 'seven') { toast('Випало 7: <b>печеніги</b> рушають у набіг'); Sound.play('horn'); await wait(700); }
   else if (e.t === 'raid') { tell(e); await W.raid(e.to); }
   else if (e.t === 'steal') { const v = viewer(), vis = e.r !== undefined && (v === e.to || v === e.from); if (e.r !== undefined) flyRes(e.r, cen($('pl' + e.from)), slot(e.to, e.r)); say(e.to, '', `<b>${esc(G.players[e.to].name)}</b> забирає ${vis ? Rules.RES_ACC[e.r] : 'ресурс'} у гравця <b>${esc(G.players[e.from].name)}</b>`); await wait(900); draw(); }
   else if (e.t === 'discard') { tell(e); draw(); }
@@ -284,7 +284,7 @@ function act() {
 }
 function curtain(p, storm) {
   const d = $('curtain'), c = col(p); document.documentElement.style.setProperty('--me', c.css); document.documentElement.style.setProperty('--meink', c.ink);
-  d.innerHTML = `<h2>${esc(G.players[p].name)}</h2><p>${storm ? 'Печеніг грабує комори. ' : 'Ваш хід. '}Передайте екран цьому гравцеві.</p><button autofocus>Це я, показати ресурси</button>`; d.oncancel = e => e.preventDefault(); d.showModal();
+  d.innerHTML = `<h2>${esc(G.players[p].name)}</h2><p>${storm ? 'Печеніги грабують комори. ' : 'Ваш хід. '}Передайте екран цьому гравцеві.</p><button autofocus>Це я, показати ресурси</button>`; d.oncancel = e => e.preventDefault(); d.showModal();
   return new Promise(r => { d.querySelector('button').onclick = () => { d.close(); Sound.wake(); r(); }; });
 }
 
@@ -293,7 +293,7 @@ function dialog(html, lock, k = '') { const d = $('dlg'), top = d.open && k && k
 const steppers = (id, v, max, label) => `<div class="row5" data-s="${id}">${v.map((n, i) => `<div class="stp">${iconSVG(i)}<b>${n}</b>${label ? label(i) : RES[i]}<div><button data-i="${i}" data-d="-1" ${n ? '' : 'disabled'} aria-label="Менше: ${RES[i]}">−</button><button data-i="${i}" data-d="1" ${n < max(i) ? '' : 'disabled'} aria-label="Більше: ${RES[i]}">+</button></div></div>`).join('')}</div>`;
 const onStep = (d, id, v, redraw) => { d.querySelector(`[data-s=${id}]`).onclick = e => { const b = e.target.closest('[data-d]'); if (b) { v[b.dataset.i] += +b.dataset.d; redraw(); d.querySelector(`[data-s=${id}] [data-i="${b.dataset.i}"][data-d="${b.dataset.d}"]:not(:disabled)`)?.focus(); } }; };
 function discard(p) {
-  const v = [0, 0, 0, 0, 0], need = G.need[p], P = G.players[p], re = () => { const left = need - sum(v), d = dialog(`<h2>${esc(P.name)}, печеніг грабує комору</h2><p>Випало 7, а у вас понад 7 ресурсів, тож половину доведеться віддати. ${left ? `Оберіть ще ${left}.` : 'Готово.'}</p><h3>Що віддаєте</h3>${steppers('a', v, i => (left ? P.res[i] : v[i]), i => 'з ' + P.res[i])}<div class="acts"><button class="go" id="ok" ${left ? 'disabled' : ''}>Віддати</button></div>`, true, 'discard'); onStep(d, 'a', v, re); $('ok').onclick = () => { d.close(); dispatch({ t: 'discard', p, res: v }); }; }; re();
+  const v = [0, 0, 0, 0, 0], need = G.need[p], P = G.players[p], re = () => { const left = need - sum(v), d = dialog(`<h2>${esc(P.name)}, печеніги грабують комору</h2><p>Випало 7, а у вас понад 7 ресурсів, тож половину доведеться віддати. ${left ? `Оберіть ще ${left}.` : 'Готово.'}</p><h3>Що віддаєте</h3>${steppers('a', v, i => (left ? P.res[i] : v[i]), i => 'з ' + P.res[i])}<div class="acts"><button class="go" id="ok" ${left ? 'disabled' : ''}>Віддати</button></div>`, true, 'discard'); onStep(d, 'a', v, re); $('ok').onclick = () => { d.close(); dispatch({ t: 'discard', p, res: v }); }; }; re();
 }
 function victim() { const d = dialog(`<h2>У кого забрати ресурс?</h2>${G.victims.map(q => `<div class="deal"><i style="background:${col(q).css}"></i><div>${esc(G.players[q].name)}<small>ресурсів: ${sum(G.players[q].res)}</small></div><button data-q="${q}">Забрати</button></div>`).join('')}`, true, 'victim'); d.querySelectorAll('[data-q]').forEach(b => { b.onclick = () => { d.close(); dispatch({ t: 'steal', p: +b.dataset.q }); }; }); }
 /* the bank deal hidden in a pair of amounts, if there is one */
@@ -375,7 +375,7 @@ function rules() {
   <h3>Хід</h3><p>Киньте кубики. Землі з таким числом дають ресурс кожному хутору на їхніх кутах і два містечку. Що довша дуга довкола числа, то частіше воно випадає. Потім будуйте й міняйтеся, скільки забажаєте, і завершуйте хід.</p>
   <h3>Землі</h3><div class="rul">${[0, 1, 2, 3, 4].map(i => `<span>${iconSVG(i)}</span><div>${Rules.LAND_UA[i]}: ${RES[i]}</div>`).join('')}</div>
   <h3>Будівництво</h3><div class="rul"><span>${price('road')}</span><div>Шлях, лягає на межу земель</div><span>${price('hutir')}</span><div>Хутір, 1 слава. Стоїть біля вашого шляху, а сусідні перехрестя мають бути вільні</div><span>${price('town')}</span><div>Містечко, 2 слави. Виростає з хутора</div><span>${price('card')}</span><div>Картка з колоди</div></div>
-  <h3>Печеніг</h3><p>Хто кинув 7 і має понад 7 ресурсів, віддає половину; інші не втрачають нічого. Потім він проганяє печеніга на іншу землю й забирає один ресурс у когось із її сусідів. Дружинник робить те саме без втрат. Загарбана земля не родить, доки його не проженуть.</p>
+  <h3>Печеніги</h3><p>Хто кинув 7 і має понад 7 ресурсів, віддає половину; інші не втрачають нічого. Потім він проганяє печенігів на іншу землю й забирає один ресурс у когось із її сусідів. Дружинник робить те саме без втрат. Загарбана земля не родить, доки їх не проженуть.</p>
   <h3>Обмін</h3><p>У коморі чотири однакові ресурси міняють на один. Хутір біля ярмарку знижує ціну до 3 : 1 або 2 : 1. Із гравцями домовляйтеся вільно, але міняється завжди той, хто ходить.</p>
   <h3>Гра по мережі</h3><p>Той, хто ходить, може зробити три пропозиції за хід усім гравцям. Решта може раз за хід запропонувати обмін йому. Пропозиція діє 30 секунд. Якщо в кімнаті ввімкнено таймер, кожна додає до ходу 15 секунд, разом не більше 45. Коли час вийде, гра зробить лише обов’язкове й передасть хід далі.</p>
   <h3>Додаткова слава</h3><p>+2 за найдовший шлях, від 5 відрізків поспіль. +2 за звання «Захисник краю», від 3 зіграних дружинників.</p>

@@ -104,7 +104,7 @@ function buildingMaterial(u) { // u: { uB: time of the construction, uCut: heigh
         else if(k<7.5){rgh=.12;met=.2;}
         else if(k<8.5){vec3 N=abs(normalize(cross(dFdx(vW),dFdy(vW))));float u=N.y>.6?vW.x:(N.x>N.z?vW.z:vW.x),v=N.y>.6?vW.z:vW.y,r=v*8.5,row=floor(r),q=u*4.2+row*.5,id=texture2D(uN,vec2(floor(q)*.173,row*.29)).a,a=fract(r),b=fract(q);
           float m=smoothstep(0.,.1,a)*smoothstep(1.,.9,a)*smoothstep(0.,.05,b)*smoothstep(1.,.95,b);c*=(.74+.34*id)*mix(.5,1.,m)*(.82+.3*texture2D(uN,vec2(u,v)*1.7).g);rgh=.93;}
-        else {c*=.82+.3*texture2D(uN,vG*2.).g;rgh=.55;}
+        else {float g=texture2D(uN,vec2(vG.x*1.6,vG.y*9.)).g,h=texture2D(uN,vG*1.1).r;c*=.72+.34*g+.16*h;rgh=.62;}
         diffuseColor.rgb=c*cloudShade(vW.xz);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rgh;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=met;');
   };
@@ -121,15 +121,16 @@ function mergeMeshes(list) {
 }
 
 /* one geometry from many parts { k: kind, c: colour, g: geometry or b: size of a block, p: place, r: turn }; with moving on,
-   the attributes for PLACE are added from { t: start, d: duration, m: motion, l: lift, v: point to grow from, a: direction } */
+   the attributes for PLACE are added from { t: start, d: duration, m: motion, l: lift, v: point to grow from, a: direction }.
+   cf(x, y, z) gives a colour of its own to every point; with boned, the part belongs to the bone number n */
 const CUBE = box(1, 1, 1), ONE = [1, 1, 1], ZERO = [0, 0, 0], UP = [0, 1, 0], LIFT = [0, 0.16, 0];
-function mergeParts(parts, moving) {
-  const n = parts.reduce((s, q) => s + (q.g || CUBE).attributes.position.count, 0), size = { position: 3, normal: 3, uv: 2, color: 3, kind: 1, ...(moving && { ba: 4, bp: 3, bx: 3 }) }, A = {}, out = new THREE.BufferGeometry();
+function mergeParts(parts, moving, boned) {
+  const n = parts.reduce((s, q) => s + (q.g || CUBE).attributes.position.count, 0), size = { position: 3, normal: 3, uv: 2, color: 3, kind: 1, ...(moving && { ba: 4, bp: 3, bx: 3 }), ...(boned && { skinIndex: 4, skinWeight: 4 }) }, A = {}, out = new THREE.BufferGeometry();
   for (const k in size) out.setAttribute(k, new THREE.BufferAttribute(A[k] = new Float32Array(n * size[k]), size[k])); let o = 0;
   for (const q of parts) {
-    const g = (q.g || CUBE).attributes, P = g.position.array, N = g.normal.array, m = g.position.count, [x, y, z] = q.p || ZERO, [w, h, d] = q.b || ONE, [rx, ry, rz] = q.r || ZERO, e = _m.makeRotationFromEuler(_e.set(rx, ry, rz)).elements, D = A.position, M = A.normal, C = A.color, kind = KIND[q.k], a = q.a || UP; let lo = 1e9, hi = -1e9; _c.set(q.c);
+    const g = (q.g || CUBE).attributes, P = g.position.array, N = g.normal.array, m = g.position.count, [x, y, z] = q.p || ZERO, [w, h, d] = q.b || ONE, [rx, ry, rz] = q.r || ZERO, e = _m.makeRotationFromEuler(_e.set(rx, ry, rz)).elements, D = A.position, M = A.normal, C = A.color, kind = KIND[q.k], a = q.a || UP, cf = q.cf; let lo = 1e9, hi = -1e9; _c.set(q.c);
     for (let i = 0; i < m; i++) {
-      const j = (o + i) * 3, f = i * 3, X = P[f] * w, Y = P[f + 1] * h, Z = P[f + 2] * d, u = N[f], v = N[f + 1], t = N[f + 2], px = D[j] = e[0] * X + e[4] * Y + e[8] * Z + x, py = D[j + 1] = e[1] * X + e[5] * Y + e[9] * Z + y, pz = D[j + 2] = e[2] * X + e[6] * Y + e[10] * Z + z;
+      const j = (o + i) * 3, f = i * 3, X = P[f] * w, Y = P[f + 1] * h, Z = P[f + 2] * d, u = N[f], v = N[f + 1], t = N[f + 2]; if (cf) _c.set(cf(X, Y, Z)); const px = D[j] = e[0] * X + e[4] * Y + e[8] * Z + x, py = D[j + 1] = e[1] * X + e[5] * Y + e[9] * Z + y, pz = D[j + 2] = e[2] * X + e[6] * Y + e[10] * Z + z;
       M[j] = e[0] * u + e[4] * v + e[8] * t; M[j + 1] = e[1] * u + e[5] * v + e[9] * t; M[j + 2] = e[2] * u + e[6] * v + e[10] * t; C[j] = _c.r; C[j + 1] = _c.g; C[j + 2] = _c.b; A.kind[o + i] = kind;
       if (moving) { const s = px * a[0] + py * a[1] + pz * a[2]; if (s < lo) lo = s; if (s > hi) hi = s; }
     }
@@ -138,6 +139,7 @@ function mergeParts(parts, moving) {
       const draw = q.m === 'draw', s = lo - (x * a[0] + y * a[1] + z * a[2]), from = draw ? [x + a[0] * s, y + a[1] * s, z + a[2] * s] : q.v || [x, y, z], way = draw ? a.map(v => v * (hi - lo)) : q.l || LIFT, mode = draw ? 2 : q.m === 'pop' ? 1 : 0;
       const { ba, bp, bx } = A, off = q.off || 0; for (let i = o, j = o * 3, l = o * 4; i < o + m; i++, j += 3, l += 4) { ba[l] = q.t; ba[l + 1] = q.d; ba[l + 2] = mode; ba[l + 3] = off; bp[j] = from[0]; bp[j + 1] = from[1]; bp[j + 2] = from[2]; bx[j] = way[0]; bx[j + 1] = way[1]; bx[j + 2] = way[2]; }
     }
+    if (boned) for (let i = o; i < o + m; i++) { A.skinIndex[i * 4] = q.n; A.skinWeight[i * 4] = 1; }
     o += m;
   }
   return out;
@@ -239,7 +241,7 @@ class World {
     this.scene.fog = new THREE.Fog(0xc3d3da, 90, 420);
     U.n.value = noiseTexture();
     this.speed = RM ? 4 : 1; this.follow = !RM; this.anims = new Set(); this.sites = {}; this.time = 0; this.dirty = 3; this.marks = []; this.pad = [0, 0];
-    this.light(); this.sky(); this.particles(); this.bm = buildingMaterial(); this.warm(); this.plants(); this.diceStage(); this.raider();
+    this.light(); this.sky(); this.particles(); this.bm = buildingMaterial(); this.warm(); this.plants(); this.diceStage(); this.band = new Band(this);
     const o = this.o = new OrbitControls(this.cam, cv); o.enableDamping = true; o.dampingFactor = 0.08; o.minDistance = 8; o.maxDistance = 130; o.minPolarAngle = 0.12; o.maxPolarAngle = 1.32; o.screenSpacePanning = false; o.rotateSpeed = 0.6; o.zoomSpeed = 0.8;
     o.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     let sx = 0, sy = 0, az = 0;
@@ -346,7 +348,7 @@ class World {
 
   setGame(G) {
     this.G = G; this.T = Rules.topo(G.map); const T = this.T;
-    this.land.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); }); this.land.clear(); this.sites = {}; this.anims.clear(); this.spin = []; this.bob = []; this.mills = []; this.smoke = []; this.clearMarks();
+    this.land.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); }); this.land.clear(); this.sites = {}; this.anims.clear(); this.spin = []; this.bob = []; this.mills = []; this.smoke = []; this.solids = []; this.flora = []; this.burnt = -1; this.fresh = true; this.clearMarks();
     this.tm = new Map(T.tiles.map(t => [t.q + '|' + t.r, t.id])); this.rnd = mulberry((G.look ?? G.seed) ^ 991);
     // height grid
     const ex = Math.max(...T.tiles.map(t => Math.abs(t.x))) + INR + 6, ez = Math.max(...T.tiles.map(t => Math.abs(t.z))) + S + 6, c = 0.17, n = Math.ceil(2 * ex / c) + 1, m = Math.ceil(2 * ez / c) + 1;
@@ -364,7 +366,7 @@ class World {
     const mesh = new THREE.Mesh(geo, this.terrainMat()); mesh.receiveShadow = mesh.castShadow = true; this.land.add(mesh);
     this.water(); this.scatter(); this.tokens(); this.fairs();
     const color = p => G.players[p].color; Object.entries(G.owner).forEach(([v, o]) => this.build(o.town ? 'town' : 'hutir', color(o.p), +v, false)); Object.entries(G.roads).forEach(([e, p]) => this.build('road', color(p), +e, false));
-    this.placeRaider(G.raider); this.aot.needsUpdate = true; this.dirty = 3; this.fresh = true; this.lastK = ''; this.fit(true);
+    this.band.place(G.raider); this.aot.needsUpdate = true; this.dirty = 3; this.fresh = true; this.lastK = ''; this.fit(true);
   }
   bk(t) { return ((t.r + 12) * 32 + t.q + 12) * 4; }
   shade(x, z, r, a) { const [ex, ez] = this.ext, sx = 512 / ex, sz = 512 / ez, c = this.ax; c.save(); c.translate((x + ex) * sx, (z + ez) * sz); c.scale(sx * r, sz * r); const g = c.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.6})`); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill(); c.restore(); }
@@ -398,6 +400,7 @@ class World {
           float tr=1.-smoothstep(.05,.17,e+(f-.5)*.12);c=mix(c,C(.68,.59,.43)*(.8+.35*g),tr*.8);
           glow=vec3(1.,.72,.25)*B.g*(.1+.75*smoothstep(1.1,.0,e));
         }
+        if(land&&B.b>0.){float bu=smoothstep(.0,.5,e)*B.b,p=smoothstep(.3,.62,f*.55+n*.5);c=mix(c,C(.13,.11,.1)*(.6+.7*g),bu*(.35+.5*p));}
         float sand=smoothstep(.44,.2,vW.y+(f-.5)*.14)*(land?0.:1.);c=mix(c,mix(C(.78,.7,.52),C(.67,.57,.41),f)*(.85+.25*g),sand);
         float wetS=smoothstep(.13,.02,vW.y)*(land?0.:1.);c*=mix(1.,.5,wetS);rgh=mix(rgh,.35,wetS*.8);
         c=mix(c,C(.3,.42,.4)*.6,smoothstep(-.1,-1.4,vW.y));
@@ -430,12 +433,28 @@ class World {
     };
     const w = new THREE.Mesh(new THREE.PlaneGeometry(1100, 1100).rotateX(-Math.PI / 2), m); w.receiveShadow = true; w.renderOrder = 1; this.land.add(w);
   }
-  inst(geo, mat, list, shadow = true, tint) { // list: [x,y,z,ry,s,sy?,tilt?]
+  stand(m, i, a, flat = 1) { _e.set(a[6] || 0, a[3], (a[6] || 0) * 0.7); _m.compose(_v.set(a[0], a[1], a[2]), _q.setFromEuler(_e), _s.set(flat ? a[4] : 0, a[4] * (a[5] || 1) * flat, flat ? a[4] : 0)); m.setMatrixAt(i, _m); }
+  inst(geo, mat, list, shadow = true, tint, flat) { // list: [x,y,z,ry,s,sy?,tilt?]; flat: how much of the height is left when the raiders trample it
     if (!list.length) return; const m = new THREE.InstancedMesh(geo, mat, list.length); m.userData.keep = true;
-    list.forEach((a, i) => { _e.set(a[6] || 0, a[3], (a[6] || 0) * 0.7); _m.compose(_v.set(a[0], a[1], a[2]), _q.setFromEuler(_e), _s.set(a[4], a[4] * (a[5] || 1), a[4])); m.setMatrixAt(i, _m); if (tint) m.setColorAt(i, _c.setRGB(...tint(a, i))); });
+    list.forEach((a, i) => { this.stand(m, i, a); if (tint) m.setColorAt(i, _c.setRGB(...tint(a, i))); }); if (flat !== undefined) this.flora.push({ m, list, flat, down: [] });
     m.castShadow = shadow; m.receiveShadow = true; m.computeBoundingSphere(); this.land.add(m); return m;
   }
   prop(parts, x, z, ry = 0, y = this.y(x, z)) { const m = new THREE.Mesh(mergeMeshes(parts.map(p => this.mesh(p))), this.bm); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; this.land.add(m); return m; }
+  /* what stands in the way of the riders: place, radius, weight, and what happens to it under the hooves */
+  solid(x, z, r, k, m, fall) { this.solids.push({ x, z, r, k, m, fall, y: m?.position.y }); }
+  /* flattens crops, fells trees and tips hives around the riders; spots: [x, z, half-length of the horse as a vector]. Without spots all is restored */
+  trample(spots = []) {
+    const far = (x, z) => Math.min(...spots.map(([a, b, u, v]) => { const t = clamp(((x - a) * u + (z - b) * v) / (u * u + v * v), -1, 1); return Math.hypot(x - a - u * t, z - b - v * t); }));
+    for (const f of this.flora) { const was = f.down; f.down = []; was.forEach(i => this.stand(f.m, i, f.list[i])); if (spots.length) f.list.forEach((a, i) => { if (far(a[0], a[2]) < (f.flat > 0.17 || !f.flat ? 0.95 : 0.55)) { f.down.push(i); this.stand(f.m, i, a, f.flat); } }); if (was.length || f.down.length) f.m.instanceMatrix.needsUpdate = true; }
+    for (const o of this.solids) if (o.fall) { const hit = spots.length && far(o.x, o.z) < o.r + 0.4, m = o.m; m.position.y = o.y + (hit && o.fall === 'tip' ? 0.16 : 0); m.rotation.z = hit && o.fall === 'tip' ? 1.45 : 0; m.scale.y = hit && o.fall === 'flat' ? 0.25 : 1; }
+    this.dirty = 2;
+  }
+  /* burnt ground and blackened crops on the occupied land, -1: none; the old land recovers while the new one darkens */
+  scorch(i) {
+    if (this.burnt === i) return; const old = this.burnt ?? -1; this.burnt = i; const quick = this.fresh !== false, plants = id => (id < 0 ? [] : this.flora.map(f => { const t = this.T.tiles[id], tone = f.tone ||= f.m.instanceColor?.array.slice(), at = []; if (tone) f.list.forEach((a, n) => { if (Math.abs(a[0] - t.x) < INR && this.hexD(a[0], a[2], t) < -0.1) at.push(n); }); return { f, tone, at }; }).filter(q => q.at.length)), A = plants(old), B = plants(i);
+    const set = (id, list, k) => { if (id < 0) return; this.bd[this.bk(this.T.tiles[id]) + 2] = 255 * k; this.bt.needsUpdate = true; list.forEach(({ f, tone, at }) => { const c = f.m.instanceColor; at.forEach(n => { const s = lerp(1, 0.2 + 0.45 * ((n * 7919) % 97) / 97, k); for (let d = 0; d < 3; d++) c.array[n * 3 + d] = tone[n * 3 + d] * s; }); c.needsUpdate = true; }); };
+    if (quick) { set(old, A, 0); set(i, B, 1); } else this.anim(1.1, (t, k) => { set(old, A, 1 - k); set(i, B, k); });
+  }
   scatter() {
     const { T, G, rnd: r } = this, L = { oak0: [], oak1: [], spruce: [], trunk: [], grass: [], dry: [], flower: [], wheat: [], reed: [] };
     const near = (t, x, z, d) => t.v.some(v => Math.hypot(T.verts[v].x - x, T.verts[v].z - z) < d), inHex = (t, min, d) => { for (let k = 0; k < 30; k++) { const x = t.x + (r() * 2 - 1) * INR, z = t.z + (r() * 2 - 1) * S; if (-this.hexD(x, z, t) > d && Math.hypot(x - t.x, z - t.z) > min) return [x, z]; } };
@@ -455,30 +474,31 @@ class World {
         for (let i = 0; i < 3; i++) { const a = a0 + 3.8 + i * 0.75, x = t.x + Math.cos(a) * 2.35, z = t.z + Math.sin(a) * 2.35, s = 0.75 + r() * 0.3; L[r() < 0.5 ? 'oak0' : 'oak1'].push([x, this.y(x, z), z, r() * 6, s]); L.trunk.push([x, this.y(x, z), z, 0, s]); this.shade(x, z, 0.9, 0.5); }
       }
       if (land === 1) { this.kiln(t, r() * TAU); for (let i = 0; i < 16; i++) { const p = inHex(t, 1.3, 0.6); if (p && !near(t, ...p, 1.55)) this.rock(p[0], p[1], 0.09 + r() * 0.17, 0xb06a44); } for (let i = 0; i < 36; i++) { const p = inHex(t, 1.4, 0.4); if (p) L.dry.push([p[0], this.y(...p) - 0.02, p[1], r() * TAU, 0.7 + r() * 0.4]); } }
-      if (land === 4) { for (let i = 0; i < 8; i++) { const a = r() * TAU, R = 1.75 + r() * 1.0, x = t.x + Math.cos(a) * R, z = t.z + Math.sin(a) * R, s = 0.26 + r() * 0.24; this.prop([{ k: 'plaster', c: 0xe4e6e8, g: cone(s * 1.25, s * 1.15, 14), p: [0, s * 0.5, 0] }], x, z, r() * 6); this.shade(x, z, s * 2.2, 0.35); } this.saltHut(t, r() * TAU); }
+      if (land === 4) { for (let i = 0; i < 8; i++) { const a = r() * TAU, R = 1.75 + r() * 1.0, x = t.x + Math.cos(a) * R, z = t.z + Math.sin(a) * R, s = 0.26 + r() * 0.24; this.solid(x, z, s, 0.6, this.prop([{ k: 'plaster', c: 0xe4e6e8, g: cone(s * 1.25, s * 1.15, 14), p: [0, s * 0.5, 0] }], x, z, r() * 6), 'flat'); this.shade(x, z, s * 2.2, 0.35); } this.saltHut(t, r() * TAU); }
       if (land === 5) { this.statue(t); for (let i = 0; i < 170; i++) { const p = inHex(t, 0.6, 0.3); if (p) L.dry.push([p[0], this.y(...p) - 0.02, p[1], r() * TAU, 0.8 + r() * 0.6]); } for (let i = 0; i < 9; i++) { const p = inHex(t, 1.2, 0.5); if (p && !near(t, ...p, 1.55)) this.rock(p[0], p[1], 0.1 + r() * 0.2, 0x8d8877); } }
       for (let i = 0; i < 170; i++) { const a = Math.floor(r() * 6), A = T.verts[t.v[a]], B = T.verts[t.v[(a + 1) % 6]], u = r(), k = 0.05 + r() * 0.13, x = lerp(lerp(A.x, B.x, u), t.x, k), z = lerp(lerp(A.z, B.z, u), t.z, k); if (near(t, x, z, 1.0)) continue; L[vn(x * 0.4, z * 0.4) > 0.52 ? 'dry' : 'grass'].push([x, this.y(x, z) - 0.03, z, r() * TAU, 0.45 + r() * 0.5]); }
     });
     // shores: grass, reeds, rocks
     T.coast.forEach(e => { const A = T.verts[e.a], B = T.verts[e.b]; for (let i = 0; i < 60; i++) { const u = r(), o = 0.05 + r() * 1.9, x = lerp(A.x, B.x, u) + e.nx * o, z = lerp(A.z, B.z, u) + e.nz * o, y = this.y(x, z); if (y > 0.3) L[r() < 0.5 ? 'grass' : 'dry'].push([x, y - 0.03, z, r() * TAU, 0.5 + r() * 0.55]); else if (y > -0.3 && y < 0.12 && vn(x * 0.28 + 9, z * 0.28) > 0.56) L.reed.push([x, y - 0.05, z, r() * TAU, 0.75 + r() * 0.5]); else if (y > -0.35 && y < 0.2 && r() < 0.16) this.rock(x, z, 0.1 + r() * 0.22, 0x8b8a80); } });
     const v = (h = 0.16) => () => { const k = 1 - h + r() * h * 2, w = (r() - 0.5) * 0.12; return [k + w, k, k - w]; };
-    this.inst(this.g.oak[0], this.fm.leaf, L.oak0, true, v(0.2)); this.inst(this.g.oak[1], this.fm.leaf, L.oak1, true, v(0.2)); this.inst(this.g.spruce[0], this.fm.needle, L.spruce, true, v(0.2)); this.inst(this.g.trunk, this.fm.bark, L.trunk);
-    this.inst(this.g.wheat, this.fm.wheat, L.wheat, true, v(0.14)); this.inst(this.g.grass, this.fm.grass, L.grass, false, v()); this.inst(this.g.grass, this.fm.dry, L.dry, false, v()); this.inst(this.g.flower, this.fm.flower, L.flower, false, v(0.1)); this.inst(this.g.reed, this.fm.reed, L.reed, true, v());
+    this.inst(this.g.oak[0], this.fm.leaf, L.oak0, true, v(0.2), 0); this.inst(this.g.oak[1], this.fm.leaf, L.oak1, true, v(0.2), 0); this.inst(this.g.spruce[0], this.fm.needle, L.spruce, true, v(0.2), 0); this.inst(this.g.trunk, this.fm.bark, L.trunk, true, undefined, 0.2); // stumps are left
+    this.inst(this.g.wheat, this.fm.wheat, L.wheat, true, v(0.14), 0.14); this.inst(this.g.grass, this.fm.grass, L.grass, false, v(), 0.15); this.inst(this.g.grass, this.fm.dry, L.dry, false, v(), 0.15); this.inst(this.g.flower, this.fm.flower, L.flower, false, v(0.1), 0.15); this.inst(this.g.reed, this.fm.reed, L.reed, true, v());
     this.flushRocks();
   }
-  rock(x, z, s, c) { const g = new THREE.IcosahedronGeometry(s, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const k = 0.72 + 0.5 * vn(_v.x * 4 / s * 0.3 + x * 5 + 90, _v.y * 4 / s * 0.3 + _v.z * 3 / s + z * 5 + 90); p.setXYZ(i, _v.x * k * 1.15, _v.y * k * 0.72, _v.z * k); } g.computeVertexNormals(); const m = this.mesh({ k: 'stone', c, g: finish(g, (a, b, d) => [a + d, b]), p: [x, this.y(x, z) + s * 0.2, z], r: [0, x * 9, 0] }); (this.rocks ||= []).push(m); this.shade(x, z, s * 2.4, 0.4); }
+  rock(x, z, s, c) { const g = new THREE.IcosahedronGeometry(s, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const k = 0.72 + 0.5 * vn(_v.x * 4 / s * 0.3 + x * 5 + 90, _v.y * 4 / s * 0.3 + _v.z * 3 / s + z * 5 + 90); p.setXYZ(i, _v.x * k * 1.15, _v.y * k * 0.72, _v.z * k); } g.computeVertexNormals(); const m = this.mesh({ k: 'stone', c, g: finish(g, (a, b, d) => [a + d, b]), p: [x, this.y(x, z) + s * 0.2, z], r: [0, x * 9, 0] }); (this.rocks ||= []).push(m); this.solid(x, z, s, 1.5); this.shade(x, z, s * 2.4, 0.4); }
   flushRocks() { if (!this.rocks?.length) return; const m = new THREE.Mesh(mergeMeshes(this.rocks), this.bm); m.castShadow = m.receiveShadow = true; this.land.add(m); this.rocks = []; }
   mesh({ k, c, g, p, r }) { p ||= [0, 0, 0]; r ||= [0, 0, 0]; const m = new THREE.Mesh(bareGeo(g, k, c), this.bm); m.position.set(...p); m.rotation.set(...r); m.castShadow = m.receiveShadow = true; return m; }
   windmill(x, z) {
     const W = 0x8a6a48, P = []; for (let i = 0; i < 9; i++) { const s = 0.92 - i * 0.045; P.push({ k: 'wood', c: mix(W, 0x5d452d, (i % 3) / 4), g: box(s, 0.19, s), p: [0, 0.35 + i * 0.185, 0] }); }
     P.push({ k: 'stone', c: 0x9c968a, g: box(1.0, 0.3, 1.0), p: [0, 0.12, 0] }, { k: 'hay', c: 0x9c8150, g: gable(0.78, 0.46, 0.98), p: [0, 1.93, 0] }, { k: 'wood', c: 0x3b2a1b, g: box(0.26, 0.46, 0.03), p: [0, 0.52, 0.47] }, { k: 'wood', c: 0x4a3524, g: cyl(0.05, 0.05, 0.5), p: [0, 1.85, 0.6], r: [Math.PI / 2, 0, 0] });
-    const ry = 0.35 + this.rnd() * 0.5; this.prop(P, x, z, ry); this.shade(x, z, 1.1, 0.6);
+    const ry = 0.35 + this.rnd() * 0.5; this.prop(P, x, z, ry); this.solid(x, z, 0.75, 9); this.shade(x, z, 1.1, 0.6);
     const B = []; for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2, c = Math.cos(a), s = Math.sin(a); B.push({ k: 'wood', c: 0x4a3524, g: box(0.05, 1.5, 0.04), p: [-s * 0.75, c * 0.75, 0], r: [0, 0, a] }, { k: 'cloth', c: 0xe9dfc8, g: finish(new THREE.BoxGeometry(0.3, 1.05, 0.015), () => [0, 0]), p: [-s * 0.95 + c * 0.17, c * 0.95 + s * 0.17, 0], r: [0, 0, a] }); for (let j = 0; j < 5; j++) { const d = 0.48 + j * 0.235; B.push({ k: 'wood', c: 0x5d452d, g: box(0.34, 0.025, 0.03), p: [-s * d + c * 0.16, c * d + s * 0.16, 0.015], r: [0, 0, a] }); } }
     const b = this.prop(B, x + Math.sin(ry) * 0.84, z + Math.cos(ry) * 0.84, ry, this.y(x, z) + 1.85); b.rotation.order = 'YXZ'; this.spin.push(b);
   }
-  hive(x, z, ry, i) { const c = [0x2f7fc1, 0xe8b72c, 0xf1ede2, 0x5fa14b][i % 4], legs = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ k: 'wood', c: 0x5d452d, g: box(0.04, 0.16, 0.04), p: [a * 0.12, 0.06, b * 0.11] })); this.prop([...legs, { k: 'wood', c, g: box(0.34, 0.24, 0.3), p: [0, 0.25, 0] }, { k: 'wood', c: mix(c, 0xffffff, 0.35), g: box(0.33, 0.14, 0.29), p: [0, 0.44, 0] }, { k: 'metal', c: 0x9aa4aa, g: box(0.4, 0.035, 0.36), p: [0, 0.53, 0] }, { k: 'wood', c: 0x241a10, g: box(0.16, 0.025, 0.02), p: [0, 0.18, 0.152] }], x, z, ry); }
-  kiln(t, a) { const x = t.x + Math.cos(a) * 2.2, z = t.z + Math.sin(a) * 2.2; this.prop([{ k: 'stone', c: 0xa9583a, g: cyl(0.36, 0.5, 0.6, 14), p: [0, 0.28, 0] }, { k: 'stone', c: 0xb5653f, g: ball(0.37, 14), p: [0, 0.58, 0] }, { k: 'stone', c: 0x8e4a30, g: cyl(0.1, 0.13, 0.42, 10), p: [0, 1.05, 0] }, { k: 'plaster', c: 0x120a06, g: box(0.24, 0.26, 0.06), p: [0, 0.18, 0.47] }, ...[0, 1, 2, 3, 4].map(i => ({ k: 'plaster', c: [0xc06a3c, 0xa8512c, 0xd0834f][i % 3], g: cyl(0.07, 0.05, 0.16, 10), p: [0.62 + (i % 3) * 0.17, 0.1, -0.1 + (i > 2 ? 0.2 : 0)] }))], x, z, a); this.shade(x, z, 1, 0.5); this.smoke.push({ x, y: this.y(x, z) + 1.3, z, t: 0, c: 0x8b857d }); }
-  saltHut(t, a) { const x = t.x + Math.cos(a) * 2.35, z = t.z + Math.sin(a) * 2.35; this.prop([...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([p, q]) => ({ k: 'wood', c: 0x7d6a52, g: box(0.06, 0.55, 0.06), p: [p * 0.32, 0.25, q * 0.24] })), { k: 'wood', c: 0x8a785f, g: box(0.8, 0.04, 0.62), p: [0, 0.3, 0] }, { k: 'hay', c: 0xb7a273, g: gable(0.72, 0.28, 0.98), p: [0, 0.52, 0], r: [0, Math.PI / 2, 0] }, { k: 'cloth', c: 0xd8cfb8, g: finish(ball(0.13, 8), () => [0, 0]), p: [0.15, 0.4, 0] }, { k: 'cloth', c: 0xcabf9f, g: finish(ball(0.12, 8), () => [0, 0]), p: [-0.13, 0.4, 0.05] }], x, z, a); this.shade(x, z, 0.9, 0.45); }
+  hive(x, z, ry, i) { // legs, body, lid
+    const c = [0x2f7fc1, 0xe8b72c, 0xf1ede2, 0x5fa14b][i % 4], legs = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ k: 'wood', c: 0x5d452d, g: box(0.04, 0.16, 0.04), p: [a * 0.12, 0.06, b * 0.11] })); const m = this.prop([...legs, { k: 'wood', c, g: box(0.34, 0.24, 0.3), p: [0, 0.25, 0] }, { k: 'wood', c: mix(c, 0xffffff, 0.35), g: box(0.33, 0.14, 0.29), p: [0, 0.44, 0] }, { k: 'metal', c: 0x9aa4aa, g: box(0.4, 0.035, 0.36), p: [0, 0.53, 0] }, { k: 'wood', c: 0x241a10, g: box(0.16, 0.025, 0.02), p: [0, 0.18, 0.152] }], x, z, ry); this.solid(x, z, 0.25, 0.4, m, 'tip'); }
+  kiln(t, a) { const x = t.x + Math.cos(a) * 2.2, z = t.z + Math.sin(a) * 2.2; this.solid(x, z, 0.65, 9); this.prop([{ k: 'stone', c: 0xa9583a, g: cyl(0.36, 0.5, 0.6, 14), p: [0, 0.28, 0] }, { k: 'stone', c: 0xb5653f, g: ball(0.37, 14), p: [0, 0.58, 0] }, { k: 'stone', c: 0x8e4a30, g: cyl(0.1, 0.13, 0.42, 10), p: [0, 1.05, 0] }, { k: 'plaster', c: 0x120a06, g: box(0.24, 0.26, 0.06), p: [0, 0.18, 0.47] }, ...[0, 1, 2, 3, 4].map(i => ({ k: 'plaster', c: [0xc06a3c, 0xa8512c, 0xd0834f][i % 3], g: cyl(0.07, 0.05, 0.16, 10), p: [0.62 + (i % 3) * 0.17, 0.1, -0.1 + (i > 2 ? 0.2 : 0)] }))], x, z, a); this.shade(x, z, 1, 0.5); this.smoke.push({ x, y: this.y(x, z) + 1.3, z, t: 0, c: 0x8b857d }); }
+  saltHut(t, a) { const x = t.x + Math.cos(a) * 2.35, z = t.z + Math.sin(a) * 2.35; this.solid(x, z, 0.55, 9); this.prop([...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([p, q]) => ({ k: 'wood', c: 0x7d6a52, g: box(0.06, 0.55, 0.06), p: [p * 0.32, 0.25, q * 0.24] })), { k: 'wood', c: 0x8a785f, g: box(0.8, 0.04, 0.62), p: [0, 0.3, 0] }, { k: 'hay', c: 0xb7a273, g: gable(0.72, 0.28, 0.98), p: [0, 0.52, 0], r: [0, Math.PI / 2, 0] }, { k: 'cloth', c: 0xd8cfb8, g: finish(ball(0.13, 8), () => [0, 0]), p: [0.15, 0.4, 0] }, { k: 'cloth', c: 0xcabf9f, g: finish(ball(0.12, 8), () => [0, 0]), p: [-0.13, 0.4, 0.05] }], x, z, a); this.shade(x, z, 0.9, 0.45); }
   statue(t) { // stone statue on the barrow
     const c = 0x9d988a; this.prop([{ k: 'stone', c, g: box(0.5, 0.14, 0.4), p: [0, 0.04, 0] }, { k: 'stone', c, g: cyl(0.2, 0.25, 0.8, 10), p: [0, 0.5, 0] }, { k: 'stone', c, g: ball(0.24, 12), p: [0, 0.86, 0] }, { k: 'stone', c: 0xa7a294, g: ball(0.17, 12), p: [0, 1.16, 0] }, { k: 'stone', c: 0x87826f, g: cyl(0.1, 0.19, 0.14, 10), p: [0, 1.31, 0] }, { k: 'stone', c, g: cyl(0.055, 0.06, 0.42, 7), p: [0.2, 0.68, 0.1], r: [-0.7, 0, 0.35] }, { k: 'stone', c, g: cyl(0.055, 0.06, 0.42, 7), p: [-0.2, 0.68, 0.1], r: [-0.7, 0, -0.35] }, { k: 'stone', c: 0x87826f, g: cyl(0.09, 0.07, 0.12, 9), p: [0, 0.56, 0.25] }], t.x, t.z, 0.2); this.shade(t.x, t.z, 0.8, 0.5);
   }
@@ -698,59 +718,8 @@ class World {
   }
   anim(dur, fn) { return new Promise(res => this.anims.add({ t: 0, dur, fn, res })); }
 
-  /* ── Pecheneg: the rider who holds a land under siege ── */
-  raider() {
-    const g = this.wg = new THREE.Group(), body = this.wb = new THREE.Group(), H = 0xb9ab97, D = 0x2a2019, K = 0xa8171c, F = 0x3b2c20, SK = 0xc99a74; g.add(body); g.scale.setScalar(1.5);
-    const put = (to, list) => { const m = new THREE.Mesh(mergeMeshes(list.map(([k, c, geo, p, r]) => this.mesh({ k, c, g: geo, p, r }))), this.bm); m.castShadow = m.receiveShadow = true; to.add(m); return m; }, pivot = (to, x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z); to.add(o); return o; };
-    // horse: body, neck, head, mane
-    put(body, [
-      ['hide', H, ell(0.42, 0.185, 0.165), [0, 0.8, 0]], ['hide', H, ell(0.2, 0.2, 0.16), [0.27, 0.8, 0]], ['hide', H, ell(0.23, 0.205, 0.175), [-0.27, 0.83, 0]], ['hide', H, limb([0.3, 0.86, 0], [0.56, 1.2, 0], 0.15, 0.085)],
-      ['cloth', K, still(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 18, 1, true, -Math.PI / 2, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2)), [-0.03, 0.81, 0]], ['wood', 0x4a2c18, ell(0.17, 0.06, 0.13), [-0.02, 1.0, 0]], ['wood', 0x4a2c18, ell(0.04, 0.09, 0.09), [0.13, 1.04, 0]],
-      ...[0, 1, 2, 3, 4, 5].map(i => ['hay', D, limb([0.27 + i * 0.05, 1.0 + i * 0.055, 0], [0.18 + i * 0.05, 0.92 + i * 0.055, i % 2 ? 0.05 : -0.05], 0.045, 0.012)]),
-    ]);
-    const head = this.wh = pivot(body, 0.55, 1.2, 0); put(head, [['hide', H, ell(0.1, 0.085, 0.07), [0.03, 0.02, 0]], ['hide', H, limb([0.03, 0.02, 0], [0.27, -0.12, 0], 0.078, 0.05)], ['hide', D, ell(0.05, 0.046, 0.045), [0.275, -0.125, 0]], ...[-1, 1].flatMap(s => [['hide', H, cone(0.028, 0.1, 5), [-0.01, 0.13, s * 0.04]], ['glass', 0x0a0806, ball(0.014, 6), [0.1, 0.0, s * 0.062]]]), ['wood', K, cyl(0.079, 0.079, 0.018, 14), [0.11, -0.022, 0], [0, 0, 1.05]], ['wood', K, cyl(0.064, 0.064, 0.016, 14), [0.2, -0.078, 0], [0, 0, 1.05]], ...[-1, 1].map(s => ['wood', 0x4a2c18, limb([0.19, -0.09, s * 0.06], [-0.24, -0.1, s * 0.11], 0.009, 0.009)]), ['hay', D, limb([-0.03, 0.1, 0], [0.1, 0.03, 0], 0.03, 0.012)]]);
-    this.wt = pivot(body, -0.46, 0.93, 0); put(this.wt, [['hay', D, limb([0, 0, 0], [-0.13, -0.2, 0], 0.045, 0.07)], ['hay', D, limb([-0.13, -0.2, 0], [-0.17, -0.55, 0], 0.07, 0.012)]]);
-    this.legs = [[0.3, 0.1, 0], [0.27, -0.1, 0.5], [-0.32, 0.11, 3.3], [-0.29, -0.11, 3.8]].map(([x, z, ph], i) => { const up = pivot(body, x, 0.74, z), rear = i > 1; put(up, [['hide', H, limb([0, 0.05, 0], [0, -0.36, 0], rear ? 0.105 : 0.085, 0.045)]]); const low = pivot(up, 0, -0.35, 0); put(low, [['hide', mix(H, D, 0.45), limb([0, 0.02, 0], [0, -0.33, 0], 0.045, 0.032)], ['plaster', D, cyl(0.04, 0.055, 0.075, 8), [0.008, -0.345, 0]]]); return { up, low, ph, rear }; });
-    // rider: kaftan, fur-trimmed helmet, shield, sabre, spear with a horsetail
-    const man = this.wr = pivot(body, -0.02, 1.0, 0); put(man, [
-      ['cloth', K, still(new THREE.CylinderGeometry(0.12, 0.2, 0.24, 14)), [0, 0.06, 0]], ['cloth', K, still(new THREE.CylinderGeometry(0.15, 0.125, 0.32, 14).scale(0.85, 1, 1)), [0, 0.32, 0]], ['wood', 0xb98a2c, cyl(0.128, 0.128, 0.05, 14), [0, 0.18, 0]], ['metal', 0x8d8f92, still(new THREE.CylinderGeometry(0.155, 0.14, 0.17, 14).scale(0.86, 1, 1.02)), [0, 0.37, 0]],
-      ['hay', F, still(new THREE.TorusGeometry(0.1, 0.045, 7, 14).rotateX(Math.PI / 2)), [0, 0.49, 0]], ['plaster', SK, ell(0.085, 0.1, 0.082), [0.01, 0.6, 0]], ['plaster', SK, ell(0.02, 0.026, 0.017), [0.095, 0.595, 0]], ['hay', D, ell(0.055, 0.075, 0.06), [0.05, 0.53, 0]], ['hay', D, box(0.02, 0.016, 0.11), [0.092, 0.565, 0]], ...[-1, 1].map(s => ['glass', 0x0a0806, ball(0.011, 5), [0.085, 0.622, s * 0.034]]),
-      ['hay', F, still(new THREE.TorusGeometry(0.082, 0.034, 8, 16).rotateX(Math.PI / 2)), [0, 0.665, 0]], ['metal', 0xa7a9ab, cone(0.094, 0.21, 16), [0, 0.775, 0]], ['metal', 0xc9992f, ball(0.018, 7), [0, 0.89, 0]],
-      ...[-1, 1].flatMap(s => [['plaster', 0x4c4032, limb([0, 0.02, s * 0.09], [0.16, -0.13, s * 0.21], 0.085, 0.06)], ['plaster', 0x4c4032, limb([0.16, -0.13, s * 0.21], [0.08, -0.4, s * 0.215], 0.058, 0.045)], ['wood', 0x33211a, ell(0.09, 0.04, 0.04), [0.12, -0.43, s * 0.215]]]),
-      ['cloth', K, still(limb([0, 0.42, 0.13], [0.13, 0.24, 0.2], 0.062, 0.05))], ['cloth', K, still(limb([0.13, 0.24, 0.2], [0.27, 0.27, 0.13], 0.05, 0.04))], ['plaster', SK, ball(0.036, 8), [0.29, 0.275, 0.12]], ['cloth', K, still(limb([0, 0.42, -0.13], [0.08, 0.22, -0.21], 0.062, 0.05))], ['cloth', K, still(limb([0.08, 0.22, -0.21], [0.24, 0.2, -0.12], 0.05, 0.04))], ['plaster', SK, ball(0.036, 8), [0.26, 0.195, -0.1]],
-      ['wood', 0x8b5a2b, still(new THREE.CylinderGeometry(0.2, 0.2, 0.03, 20).rotateX(Math.PI / 2).rotateY(0.5)), [-0.13, 0.3, -0.17]], ['metal', 0xb9b2a0, ball(0.05, 9), [-0.14, 0.3, -0.19]], ['wood', 0x6b3f1f, still(limb([-0.18, 0.12, 0.13], [-0.12, 0.42, 0.1], 0.05, 0.055))], ...[0, 1, 2].map(i => ['plaster', 0xe8e0d0, cyl(0.008, 0.008, 0.12, 4), [-0.12 + i * 0.022 - 0.02, 0.47, 0.1 + i * 0.012]]),
-      ['wood', 0x2f2018, still(limb([-0.05, 0.12, -0.16], [-0.38, -0.14, -0.2], 0.022, 0.014))],
-      ['wood', 0x5d452d, cyl(0.014, 0.018, 1.75, 7), [0.29, 0.55, 0.13], [0.06, 0, -0.1]], ['metal', 0xc4c7ca, cone(0.035, 0.17, 6), [0.382, 1.5, 0.074], [0.06, 0, -0.1]], ['hay', D, limb([0.365, 1.36, 0.08], [0.32, 1.1, 0.1], 0.045, 0.015)],
-      ['cloth', K, finish(new THREE.BoxGeometry(0.34, 0.17, 0.01, 7, 1, 1).translate(0.17, 0, 0), a => [a, 0]).rotateY(Math.PI), [0.35, 1.27, 0.088]],
-    ]);
-    this.scene.add(g); this.fires = []; this.riding = false; this.phase = 0;
-  }
-  /* where the rider stands: on the far rim of the number stone, keeping the number visible */
-  raiderSpot(i, yaw = this.o.getAzimuthalAngle()) { const t = this.T.tiles[i], k = this.tok[i], d = k ? -0.62 : 1.45, x = t.x + Math.sin(yaw) * d, z = t.z + Math.cos(yaw) * d; return [x, k ? k.g.position.y + k.tilt.position.y + 0.3 : this.y(x, z), z]; }
-  placeRaider(i) {
-    this.at = i; this.riding = false; this.wb.rotation.set(0, 0, 0); this.wb.position.y = 0; this.legs.forEach(l => { l.up.rotation.z = l.rear ? 0.1 : 0; l.low.rotation.z = l.rear ? -0.2 : 0; });
-    const t = this.T.tiles[i]; this.fires = [0.5, 2.7, 4.6].map(a => { const x = t.x + Math.cos(a) * 2.35, z = t.z + Math.sin(a) * 2.35; return { x, y: this.y(x, z), z, t: 0, s: 0 }; }); this.poseRaider(0);
-  }
-  poseRaider(dt) {
-    const T = this.time;
-    if (!this.riding) { const yaw = this.o.getAzimuthalAngle(); this.wg.position.set(...this.raiderSpot(this.at, yaw)); this.wg.rotation.y = yaw + 0.3; this.wh.rotation.z = 0.05 + 0.1 * Math.sin(T * 0.9) + 0.16 * Math.max(0, Math.sin(T * 0.37)) ** 8; this.wt.rotation.x = 0.25 * Math.sin(T * 1.7); this.wt.rotation.z = 0; this.wr.rotation.z = 0.02 * Math.sin(T * 1.3); }
-    this.fires.forEach(f => { // fires on the occupied land
-      f.t -= dt; f.s -= dt; if (f.t < 0) { f.t = 0.09; this.puff(f.x, f.y + 0.06, f.z, { n: 1, s: 0.42, spread: 0.24, vy: 1.3, v: 0.12, life: 0.6, gr: -0.55, a: 0.9, c: Math.random() < 0.6 ? 0xff5a0a : 0xff9a1a, hot: 1.9 }); }
-      if (f.s < 0) { f.s = 0.24; this.puff(f.x, f.y + 0.6, f.z, { n: 1, s: 0.55, spread: 0.14, vy: 1.5, v: 0.15, life: 3, gr: 3.4, a: 0.5, c: 0x2b2623 }); }
-    });
-  }
-  raid(i) {
-    const a = this.wg.position.clone(), b = new THREE.Vector3(...this.raiderSpot(i)), d = Math.hypot(a.x - b.x, a.z - b.z), side = new THREE.Vector3(b.z - a.z, 0, a.x - b.x).normalize().multiplyScalar(d * 0.14), at = s => new THREE.Vector3().lerpVectors(a, b, s).addScaledVector(side, Math.sin(s * Math.PI)), dur = 0.9 + d * 0.1; let beat = 0;
-    const rear = up => this.anim(0.7, (t, k) => { const s = Math.sin(k * Math.PI); this.wb.rotation.z = s * 0.5; this.wb.position.y = s * 0.16; this.legs.forEach(l => { l.up.rotation.z = l.rear ? -s * 0.45 : s * 1.2; l.low.rotation.z = l.rear ? 0 : -s * 1.5; }); this.dirty = 2; if (up) this.wg.rotation.y = this.wg.rotation.y; });
-    this.riding = true; this.fires = []; Sound.play('horn');
-    return rear().then(() => this.anim(dur, (t, k) => {
-      const s = smooth(0, 1, k), q = at(s), n = at(Math.min(1, s + 0.02)), e = Math.min(smooth(0, 0.12, k), 1 - smooth(0.88, 1, k)), ground = this.y(q.x, q.z), f = t * 15, wet = ground < 0.1;
-      this.wg.position.set(q.x, lerp(lerp(a.y, b.y, s), Math.max(wet ? -0.25 : 0, ground), e) + Math.sin(Math.PI * clamp(k / 0.14)) * 0.35 + Math.sin(Math.PI * clamp((k - 0.86) / 0.14)) * 0.55, q.z); if (n.distanceTo(q) > 1e-4) this.wg.rotation.y = Math.atan2(-(n.z - q.z), n.x - q.x);
-      this.wb.position.y = Math.abs(Math.sin(f / 2)) * 0.13; this.wb.rotation.z = Math.sin(f) * 0.09; this.wh.rotation.z = -Math.sin(f) * 0.14 - 0.12; this.wt.rotation.z = -0.75 + Math.sin(f) * 0.15; this.wr.rotation.z = -0.16 - Math.sin(f) * 0.05;
-      this.legs.forEach(l => { l.up.rotation.z = 0.1 + 0.85 * Math.sin(f + l.ph); l.low.rotation.z = -Math.max(0, 1.25 * Math.cos(f + l.ph)); });
-      if ((beat -= 1) < 0) { beat = 5; Sound.play('hoof'); } this.puff(q.x, Math.max(0.05, ground) + 0.06, q.z, wet ? { n: 4, s: 0.16, v: 1.6, vy: 2, g: 5, a: 0.8, c: 0xe8f2f2, gr: 0.3, life: 0.7, spread: 0.3 } : { n: 2, s: 0.42, v: 1.0, a: 0.4, spread: 0.3 }); this.dirty = 2;
-    })).then(() => { this.at = i; return rear(1); }).then(() => this.placeRaider(i));
-  }
+  /* ── the raid ── the riders live in raider.js */
+  raid(i) { return this.band.ride(i); }
 
   /* ── dice ── */
   diceStage() {
@@ -824,7 +793,7 @@ class World {
     if (this.fly) { const f = this.fly; f.k = Math.min(1, f.k + dt / f.dur); const s = smooth(0, 1, f.k); this.o.target.lerpVectors(f.t0, f.t1, s); _v.setFromSphericalCoords(lerp(f.d0, f.d1, s), lerp(f.p0, f.p1, s), lerp(f.a0, f.a1, s)); this.cam.position.copy(this.o.target).add(_v); if (f.k >= 1) this.fly = null; }
     if (this.idle && !RM) { _s.copy(this.cam.position).sub(this.o.target).applyAxisAngle(_v.set(0, 1, 0), dt * 0.035); this.cam.position.copy(this.o.target).add(_s); }
     const t = this.o.target; if (this.ext) { t.x = clamp(t.x, -this.ext[0], this.ext[0]); t.z = clamp(t.z, -this.ext[1], this.ext[1]); t.y = clamp(t.y, 0, 1); } this.o.update();
-    if (this.at !== undefined) this.poseRaider(dt); this.stepParticles(dt * Math.min(2, this.speed)); const yaw = this.o.getAzimuthalAngle();
+    if (this.band.at !== undefined) this.band.frame(dt); this.stepParticles(dt * Math.min(2, this.speed)); const yaw = this.o.getAzimuthalAngle();
     this.tok?.forEach(o => { if (o) o.g.rotation.y = yaw; }); if (this.lastYaw === undefined || Math.abs(this.lastYaw - yaw) > 0.04) { this.lastYaw = yaw; this.dirty = Math.max(this.dirty, 1); }
     this.spin?.forEach(b => { b.rotation.z -= dt * 0.7; }); this.bob?.forEach(b => { b.m.position.y = 0.2 + Math.sin(this.time * 1.3 + b.p) * 0.045; b.m.rotation.z = Math.sin(this.time * 1.1 + b.p) * 0.05; b.m.rotation.x = Math.cos(this.time * 0.9 + b.p) * 0.03; });
     this.smoke?.forEach(s => { s.t -= dt; if (s.t < 0) { s.t = 0.5 + Math.random() * 0.5; this.puff(s.x, s.y, s.z, { n: 1, s: 0.22, gr: 3, a: 0.26, vy: 0.5, v: 0.12, spread: 0.04, life: 3, c: s.c }); } });

@@ -2,6 +2,14 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0-beta.5] - 2026-12-25
+
+### Changed
+
+- The raider is now a band of three detailed Pecheneg riders: a leader in plate armour with a banner, an archer and a torchbearer. They stand behind the number instead of on it, and ride round to the far side when the player turns the land.
+- The occupied land is scorched: the ground and crops darken, plants under the hooves are trampled, hives are tipped over. Everything recovers when the band leaves.
+- On the way to another land the band rides round towns, windmills and number stones.
+
 ## [1.3.0-beta.4] - 2026-12-25
 
 ### Changed

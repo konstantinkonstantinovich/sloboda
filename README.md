@@ -1,6 +1,6 @@
 # Sloboda
 
-A 3D browser strategy game about settling free land. Two to four players take turns rolling dice, gathering resources, laying roads, founding homesteads, raising stone towns, trading, and driving off a Pecheneg raider. Any seat can be handed to a computer player.
+A 3D browser strategy game about settling free land. Two to four players take turns rolling dice, gathering resources, laying roads, founding homesteads, raising stone towns, trading, and driving off a band of Pecheneg raiders. Any seat can be handed to a computer player.
 
 **[Play in the browser](https://konstantinkonstantinovich.github.io/sloboda/)** (the released version; the interface is in Ukrainian)
 
@@ -8,9 +8,9 @@ The name, world, cards, maps and all models are original. Every model, texture a
 
 ![Overview of the land](docs/overview.jpg)
 
-| Homestead | Town | Pecheneg |
+| Homestead | Town | Pechenegs |
 | --- | --- | --- |
-| ![Homestead behind a palisade](docs/hutir.jpg) | ![Stone town](docs/town.jpg) | ![Pecheneg raider on horseback](docs/pecheneg.jpg) |
+| ![Homestead behind a palisade](docs/hutir.jpg) | ![Stone town](docs/town.jpg) | ![Band of three Pecheneg riders](docs/pecheneg.jpg) |
 
 ## Game modes
 
@@ -69,7 +69,7 @@ Or run `npm start` and open http://localhost:8000, which also enables network pl
 
 Two awards are worth 2 glory each: the longest road (at least 5 segments in a row) and Defender of the Land (at least 3 Guardsman cards played).
 
-**The Pecheneg.** A player who rolls 7 while holding more than 7 resources gives up half of them; the others lose nothing. The same player then drives the Pecheneg to another land and takes one resource from one of its neighbours. A Guardsman card moves him in the same way without any loss. An occupied land yields nothing until he is driven off.
+**The Pechenegs.** A player who rolls 7 while holding more than 7 resources gives up half of them; the others lose nothing. The same player then drives the Pechenegs to another land and takes one resource from one of its neighbours. A Guardsman card moves them in the same way without any loss. An occupied land yields nothing until they are driven off.
 
 **Trading.** The storehouse swaps 4 identical resources for 1 of your choice. A homestead next to a fair lowers the rate to 3:1 or 2:1. Trades between players are open to any agreement, but one side is always the player whose turn it is. Over the network that player can make three offers per turn to everyone, and each of the others one offer to that player; an offer expires after 30 seconds.
 
@@ -112,7 +112,8 @@ npm test        # rules, balance, 300 automated games and the server
 | File | Contents |
 | --- | --- |
 | `src/rules.js` | rules, maps, balance and the computer player; no graphics |
-| `src/scene.js` | the three.js world: terrain, water, plants, buildings, raider, dice, camera, sound |
+| `src/scene.js` | the three.js world: terrain, water, plants, buildings, dice, camera, sound |
+| `src/raider.js` | the band of Pecheneg riders: models, riding, where they stand |
 | `src/net.js` | the browser side of network play |
 | `src/ui.js` | menu, panels, dialogs, turn flow, saving |
 | `src/head.html` | markup and styles |

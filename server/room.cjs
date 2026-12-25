@@ -10,7 +10,7 @@ const Rules = new Function(fs.readFileSync(path.join(__dirname, '../src/rules.js
 class Fail extends Error { constructor(text, status) { super(text); this.status = status; } }
 
 /* roughly how long clients spend showing an event, ms: computer players wait for it */
-const SHOW = { dice: 2700, gain: 1700, seven: 800, raid: 4200, steal: 1000, buy: 600, play: 1000, take: 1000, bank: 800, trade: 1000, award: 1200, late: 900 };
+const SHOW = { dice: 2700, gain: 1700, seven: 800, raid: 4900, steal: 1000, buy: 600, play: 1000, take: 1000, bank: 800, trade: 1000, award: 1200, late: 900 };
 const SHOW_BUILD = { road: 3300, hutir: 6000, town: 6600 };
 const showTime = ev => ev.reduce((s, e) => s + (e.t === 'build' ? SHOW_BUILD[e.k] : SHOW[e.t] || 0), 450);
 
@@ -128,7 +128,7 @@ class Room {
     if (yes && !this.has(p, o.get)) throw new Fail('Вам бракує ресурсів для цієї угоди');
     if (o.to === null) { o.answers[p] = !!yes; if (G.players.every((q, k) => k === o.from || o.answers[k] === false)) this.note(o.from, 'Усі відмовилися від обміну'); return this.showTable(); }
     if (!yes) { this.offers = this.offers.filter(x => x !== o); this.note(o.from, `${G.players[p].name} відмовляється від обміну`); return this.showTable(); }
-    if (G.phase !== 'main') throw new Fail('Спершу закінчіть дію з печенігом');
+    if (G.phase !== 'main') throw new Fail('Спершу проженіть печенігів');
     this.deal(o, { t: 'trade', with: o.from, give: o.get, get: o.give });
   }
   /* the offer leaves the table together with the trade, or stays if the trade fails */
