@@ -2,6 +2,16 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0-beta.8] - 2026-12-25
+
+### Added
+
+- Even dice: all 36 possible throws are shuffled like a deck and each comes up once, so luck differs less between the players. The kind of dice is chosen before the game; ordinary dice stay available. The log shows which kind is in use.
+
+### Changed
+
+- New games use even dice unless the other kind is chosen. Games already started keep the ordinary ones.
+
 ## [1.3.0-beta.7] - 2026-12-25
 
 ### Added

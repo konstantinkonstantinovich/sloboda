@@ -79,6 +79,15 @@ Two awards are worth 2 glory each: the longest road (at least 5 segments in a ro
 
 **Cards.** Guardsman (*Дружинник*), Working Bee (*Толока*), Chumak Wagon (*Чумацький віз*), Carolling (*Щедрування*), Kobzar's Song (*Пісня кобзаря*).
 
+### Dice
+
+The kind of dice is chosen before the game.
+
+- **Even** (*Рівні*), the default: all 36 possible throws are shuffled like a deck of cards and each comes up once, so within a deck every number appears as often as it should. The last five throws are never seen and the deck is shuffled anew, so nobody can count what is left.
+- **Ordinary** (*Звичайні*): two independent dice. In a single game some numbers may come up much more or less often than expected.
+
+Neither kind looks at whose turn it is or whether a computer is playing; the tests check that for every player.
+
 ### The big party
 
 A separate mode for five or six players (*Велика партія*). It has a land of its own with 30 lands instead of 19, two barrows, 28 numbers, 11 fairs and a deck of 33 cards. Each player has the same number of roads, homesteads and towns as in a normal party.

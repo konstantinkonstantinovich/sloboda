@@ -28,25 +28,25 @@ const clean = (name, i) => String(name ?? '').replace(/[\u0000-\u001f\u007f]/g, 
 const vec = v => Array.isArray(v) && v.length === 5 && v.every(n => Number.isInteger(n) && n >= 0 && n < 100);
 
 class Room {
-  constructor(code, { map, goal, time, pace = 1, second = 1000, onEmpty = () => {}, onChange = () => {} } = {}) {
+  constructor(code, { map, goal, time, even, pace = 1, second = 1000, onEmpty = () => {}, onChange = () => {} } = {}) {
     this.code = code; this.pace = pace; this.second = second; this.onEmpty = onEmpty; this.onChange = onChange; this.touched = Date.now();
     this.seats = [null, null, null, null]; this.owner = 0; this.G = null; this.seq = 0; this.history = [];
     this.offers = []; this.made = {}; this.turnKey = ''; this.clock = null; this.busy = 0; this.lastOffer = 0; // the table, see below
     this.timer = this.alarm = this.fade = null;
-    this.map = 'kolo'; this.goal = 10; this.time = 90; this.setup({ map, goal, time });
+    this.map = 'kolo'; this.goal = 10; this.time = 90; this.even = true; this.setup({ map, goal, time, even });
   }
-  setup({ map, goal, time }) {
+  setup({ map, goal, time, even }) {
     if (maps.includes(map) && map !== this.map) { // a big party has six seats
       const n = Rules.party(map)[1]; if (this.seats.slice(n).some(Boolean)) throw new Fail(`На цій землі лише ${n} місця: спершу звільніть решту`);
       this.map = map; this.seats = Array.from({ length: n }, (_, i) => this.seats[i] || null);
     }
-    if ([8, 10, 12].includes(goal)) this.goal = goal; if (TURN_TIMES.includes(time)) this.time = time;
+    if ([8, 10, 12].includes(goal)) this.goal = goal; if (TURN_TIMES.includes(time)) this.time = time; if (typeof even === 'boolean') this.even = even;
   }
 
   /* ── saving ── connections are not saved: players reconnect by themselves; open offers are dropped, the clock goes on */
-  toJSON() { const { code, map, goal, time, owner, touched, G, seq, history, made, turnKey } = this; return { code, map, goal, time, owner, touched, G, seq, history, made, turnKey, clock: this.clock && { rest: this.left(), extra: this.clock.extra, total: this.clock.total }, seats: this.seats.map(s => s && { name: s.name, token: s.token, bot: s.bot, auto: s.auto, player: s.player }) }; }
+  toJSON() { const { code, map, goal, time, even, owner, touched, G, seq, history, made, turnKey } = this; return { code, map, goal, time, even, owner, touched, G, seq, history, made, turnKey, clock: this.clock && { rest: this.left(), extra: this.clock.extra, total: this.clock.total }, seats: this.seats.map(s => s && { name: s.name, token: s.token, bot: s.bot, auto: s.auto, player: s.player }) }; }
   static from(d, options) {
-    const r = new Room(d.code, { ...options, map: d.map, goal: d.goal }); r.owner = d.owner; r.touched = d.touched; r.seq = d.seq; r.history = d.history; r.G = d.G && Rules.upgrade(d.G);
+    const r = new Room(d.code, { ...options, map: d.map, goal: d.goal, even: d.even }); r.owner = d.owner; r.touched = d.touched; r.seq = d.seq; r.history = d.history; r.G = d.G && Rules.upgrade(d.G);
     if (Rules.MAPS[d.map]) r.map = d.map; r.seats = d.seats.map(s => s && { ...s, links: new Set(), away: null });
     r.time = d.time ?? 0; r.made = d.made || {}; r.turnKey = d.turnKey || ''; if (d.clock) r.clock = { ...d.clock, at: Infinity }; // stands still until somebody is back
     r.tend(); r.wake(4000); return r;
@@ -76,7 +76,7 @@ class Room {
   /* ── messages ── */
   send(i, m) { this.seats[i]?.links?.forEach(f => f(m)); }
   each(f) { this.seats.forEach((s, i) => { if (s?.links?.size) this.send(i, f(i, s)); }); }
-  lobbyFor(i) { return { t: 'lobby', version, code: this.code, you: i, host: this.host, map: this.map, goal: this.goal, time: this.time, seats: this.seats.map(s => s && { name: s.name, bot: s.bot, online: this.online(s) }) }; }
+  lobbyFor(i) { return { t: 'lobby', version, code: this.code, you: i, host: this.host, map: this.map, goal: this.goal, time: this.time, even: this.even, seats: this.seats.map(s => s && { name: s.name, bot: s.bot, online: this.online(s) }) }; }
   lobby() { this.each(i => this.lobbyFor(i)); }
   crowd() { return this.seats.filter(Boolean).map(s => ({ online: this.online(s), auto: s.auto, bot: s.bot || s.auto })); }
   people() { if (!this.G) return this.lobby(); this.each(() => ({ t: 'people', host: this.seats[this.host]?.player, crowd: this.crowd() })); }
@@ -167,7 +167,7 @@ class Room {
         else if (q && m.seat !== i) { q.links.forEach(f => f({ t: 'closed', why: 'Господар звільнив ваше місце' })); this.seats[m.seat] = null; }
         this.lobby(); break; }
       case 'start': { boss(); before(); const list = this.seats.filter(Boolean), [least] = Rules.party(this.map); if (list.length < least) throw new Fail(least > 2 ? 'Велика партія починається від п’яти гравців' : 'Потрібно щонайменше два гравці');
-        this.G = Rules.newGame({ map: this.map, goal: this.goal, seed: crypto.randomInt(2 ** 31), players: this.seats.flatMap((q, c) => (q ? [{ name: q.name, color: c, bot: q.bot }] : [])) });
+        this.G = Rules.newGame({ map: this.map, goal: this.goal, even: this.even, seed: crypto.randomInt(2 ** 31), players: this.seats.flatMap((q, c) => (q ? [{ name: q.name, color: c, bot: q.bot }] : [])) });
         this.G.look = crypto.randomInt(2 ** 31); // scenery seed: the real one would give the dice away
         list.forEach((q, n) => { q.player = n; }); this.seq = 0; this.history = []; this.turnKey = ''; this.busy = 0; this.tend(2500 * this.pace); this.each(n => this.game(n)); this.wake(2500); break; }
       case 'act': { during(); const a = m.action; if (!a || typeof a !== 'object') throw new Fail('Така дія неможлива');

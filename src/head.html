@@ -56,7 +56,7 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
 .maps small{font-weight:400;color:var(--mute);font-size:13px}
 .maps svg{width:74px;height:62px}
 .maps [aria-pressed=true]{border-color:var(--ink);background:#fff}
-#party button{padding:7px 4px;height:auto}#party small{display:block}
+#party button,#dice button{padding:7px 4px;height:auto}#party small,#dice small{display:block}
 .bigland{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px;align-items:center}.bigland svg{width:96px;height:92px}.bigland p{color:var(--mute);font-size:15px;margin:2px 0 0}
 .seg{display:flex;gap:6px}.seg button{flex:1;padding:4px}.seg small{font-weight:400;font-size:14px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
 .check{display:flex;gap:10px;align-items:center;min-height:44px;margin-top:10px}.check input{width:20px;height:20px;accent-color:var(--ink);flex:none}
@@ -96,6 +96,8 @@ h1,h2,h3{font-family:var(--slab);line-height:1.05;margin:0;font-weight:700}p{mar
         <div class="maps" id="maps"></div>
         <h2>Скільки слави до перемоги</h2>
         <div class="seg" id="goal"></div>
+        <h2>Кубики</h2>
+        <div class="seg" id="dice"></div>
         <div id="paneTime" hidden><h2>Час на хід</h2><div class="seg" id="time"></div><p class="note">Коли час вийде, гра сама завершить хід. Кожна пропозиція обміну додає 15 секунд.</p></div>
       </div>
       <label class="check" id="privRow"><input type="checkbox" id="priv" checked> Ховати ресурси, коли екран переходить до іншого гравця</label>

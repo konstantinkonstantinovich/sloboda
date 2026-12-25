@@ -25,7 +25,7 @@ const LOOKS = [['auto', 'Авто'], ['best', 'Найчіткіша'], ['light',
 const TIMES = [[0, 'Без <small>таймера</small>'], [60, '60 <small>секунд</small>'], [90, '90 <small>секунд</small>'], [120, '120 <small>секунд</small>']], timeText = t => (t ? `${t} секунд на хід` : 'без таймера');
 const BIG = Object.keys(MAPS).find(k => MAPS[k].big), BOTS = ['Мотря', 'Остап', 'Соломія', 'Панас', 'Ярина', 'Левко'];
 // big: a party for five or six on its own land; foes and seats are remembered for both sizes
-const cfg = { mode: 'hot', name: '', big: false, foes: 2, bigFoes: 5, map: 'kolo', goal: 10, time: 90, look: 'auto', seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-'], ['Соломія', 'b'], ['Панас', 'b']] };
+const cfg = { mode: 'hot', name: '', big: false, foes: 2, bigFoes: 5, map: 'kolo', goal: 10, even: true, time: 90, look: 'auto', seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-'], ['Соломія', 'b'], ['Панас', 'b']] };
 try { const p = JSON.parse(localStorage.getItem(PREF)); if (p?.seats?.length >= 4 && MAPS[p.map]) { Object.assign(cfg, p, { seats: p.seats.concat(cfg.seats.slice(p.seats.length)) }); if (MAPS[cfg.map].old || MAPS[cfg.map].big) cfg.map = 'velyka'; if (!TIMES.some(([t]) => t === cfg.time)) cfg.time = 90; if (!LOOKS.some(([l]) => l === cfg.look)) cfg.look = 'auto'; privacy = p.privacy !== false; Sound.on = p.sound !== false; } } catch {}
 const prefs = () => { try { localStorage.setItem(PREF, JSON.stringify({ ...cfg, privacy, sound: Sound.on })); } catch {} };
 const miniMap = rows => `<svg viewBox="-1 -1 ${rows[0].length * 1.73 + 2} ${rows.length * 1.5 + 1.5}" aria-hidden="true">${rows.map((r, j) => [...r].map((c, i) => { if (c !== '#') return ''; const x = 0.87 + i * 1.73 + (j & 1) * 0.87, y = 1 + j * 1.5, f = ['#4f7a3a', '#c98a2b', '#8aa84a', '#b65f38', '#a9c6d1'][(i * 3 + j * 2) % 5]; return `<path fill="${f}" d="${[0, 1, 2, 3, 4, 5].map(k => (k ? 'L' : 'M') + (x + Math.cos((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2) + ' ' + (y + Math.sin((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2)).join('')}Z"/>`; }).join('')).join('')}</svg>`;
@@ -43,6 +43,7 @@ function menu() {
   seats.forEach(([, t], i) => { $('ty' + i).value = t; $('ty' + i).onchange = e => { cfg.seats[i][1] = e.target.value; e.target.parentNode.classList.toggle('off', e.target.value === '-'); check(); prefs(); }; $('nm' + i).oninput = e => { cfg.seats[i][0] = e.target.value; prefs(); }; });
   $('maps').className = big ? 'bigland' : 'maps'; $('maps').innerHTML = big ? `${miniMap(MAPS[BIG].rows)}<div><b>${MAPS[BIG].name}</b><p>${MAPS[BIG].note}. Коли хтось завершує хід, решта по черзі може будувати й купувати картки, а тоді кубики кидає наступний.</p></div>` : Object.entries(MAPS).filter(([, x]) => !x.old && !x.big).map(([k, x]) => `<button type="button" data-m="${k}" aria-pressed="${land.map === k}">${miniMap(x.rows)}<span>${x.name}</span><small>${x.note}</small></button>`).join('');
   $('goal').innerHTML = pressed([[8, '8 <small>швидко</small>'], [10, '10 <small>звично</small>'], [12, '12 <small>довго</small>']], 'g', land.goal);
+  $('dice').innerHTML = pressed([[true, 'Рівні <small>колода з 36 кидків</small>'], [false, 'Звичайні <small>чиста випадковість</small>']], 'e', land.even);
   $('paneTime').hidden = m !== 'net'; $('time').innerHTML = pressed(TIMES, 't', land.time ?? 0);
   $('priv').checked = privacy; if (m === 'net') netPane(); check();
 }
@@ -67,7 +68,7 @@ function netPane() {
   const host = room.you === room.host, url = (rooms?.urls?.find(u => u === location.origin) || (/localhost|127\.0\.0\.1/.test(location.hostname) && rooms?.urls?.[0]) || location.origin) + '/#' + room.code;
   el.innerHTML = `<h2>Кімната <span class="copy">${room.code}</span></h2><div class="invite"><div>${rooms?.private ? 'Надішліть це посилання друзям' : 'Відкрийте на іншому пристрої в цьому Wi-Fi'}<b class="copy">${esc(url)}</b></div><div id="qr"></div></div>
     ${room.seats.map((s, i) => `<div class="room ${s ? '' : 'free'}"><i style="background:${PLAYER[i].css}"></i><div>${s ? esc(s.name) : 'Вільне місце'}<small>${!s ? 'чекаємо на гравця' : [i === room.you && 'це ви', s.bot && 'комп’ютер', i === room.host && 'господар кімнати', !s.bot && !s.online && 'немає зв’язку'].filter(Boolean).join(', ') || 'на зв’язку'}</small></div>${!host || i === room.you ? '' : s ? `<button type="button" data-free="${i}">Звільнити</button>` : `<button type="button" data-bot="${i}">Комп’ютер</button>`}</div>`).join('')}
-    ${host ? '' : `<p class="note">${esc(MAPS[room.map].name)}, до ${room.goal} слави, ${timeText(room.time)}. Партію почне ${esc(room.seats[room.host]?.name || 'господар')}.</p>`}<div class="acts"><button type="button" data-leave>Вийти з кімнати</button></div>`;
+    ${host ? '' : `<p class="note">${esc(MAPS[room.map].name)}, до ${room.goal} слави, ${timeText(room.time)}, кубики ${room.even ? 'рівні' : 'звичайні'}. Партію почне ${esc(room.seats[room.host]?.name || 'господар')}.</p>`}<div class="acts"><button type="button" data-leave>Вийти з кімнати</button></div>`;
   qr(url);
 }
 function netList() {
@@ -131,16 +132,17 @@ async function pump() {
 }
 $('maps').onclick = e => { const b = e.target.closest('[data-m]'); if (!b) return; if (room) return ask('setup', { map: b.dataset.m }); cfg.map = b.dataset.m; menu(); prefs(); };
 $('goal').onclick = e => { const b = e.target.closest('[data-g]'); if (!b) return; if (room) return ask('setup', { goal: +b.dataset.g }); cfg.goal = +b.dataset.g; menu(); prefs(); };
+$('dice').onclick = e => { const b = e.target.closest('[data-e]'); if (!b) return; cfg.even = b.dataset.e === 'true'; prefs(); room ? ask('setup', { even: cfg.even }) : menu(); };
 $('time').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; cfg.time = +b.dataset.t; prefs(); room ? ask('setup', { time: cfg.time }) : menu(); };
 $('priv').onchange = e => { privacy = e.target.checked; prefs(); };
 $('howto').onclick = () => rules();
 $('setup').onsubmit = async e => {
   e.preventDefault(); if ($('start').hidden || $('start').disabled) return; Sound.wake(); const m = cfg.mode;
-  if (m === 'net') return room ? ask('start') : enter(await Link.call('rooms', { name: cfg.name, map: landNow(), goal: cfg.goal, time: cfg.time }));
+  if (m === 'net') return room ? ask('start') : enter(await Link.call('rooms', { name: cfg.name, map: landNow(), goal: cfg.goal, even: cfg.even, time: cfg.time }));
   const map = landNow(), [least, most] = Rules.party(map), names = BOTS.filter(n => n !== cfg.name.trim());
   const players = m === 'solo' ? [{ name: cfg.name.trim() || 'Ви', color: 0, bot: false }, ...names.slice(0, cfg.big ? cfg.bigFoes : cfg.foes).map((name, i) => ({ name, color: i + 1, bot: true }))]
     : cfg.seats.slice(0, most).map(([n, t], i) => ({ name: n.trim() || 'Гравець ' + (i + 1), color: i, bot: t === 'b', t })).filter(p => p.t !== '-'); if (players.length < least) return;
-  begin(Object.assign(Rules.newGame({ map, goal: cfg.goal, players }), { log: [], solo: m === 'solo' }));
+  begin(Object.assign(Rules.newGame({ map, goal: cfg.goal, even: cfg.even, players }), { log: [], solo: m === 'solo' }));
 };
 const saved = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s?.v === 1 && MAPS[s.map] && s.phase !== 'over' ? Rules.upgrade(s) : null; } catch { return null; } };
 const save = () => { if (net) return; try { G.phase === 'over' ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, JSON.stringify(G)); } catch {} };
@@ -400,6 +402,7 @@ function rules() {
   const price = k => COST[k].flatMap((n, i) => Array(n).fill(iconSVG(i))).join('');
   dialog(`<h2>Як грати</h2><p>Перемагає той, хто у свій хід першим набере потрібну славу. На початку кожен двічі ставить хутір і шлях від нього; другий хутір одразу дає ресурси з довколишніх земель.</p>
   <h3>Хід</h3><p>Киньте кубики. Землі з таким числом дають ресурс кожному хутору на їхніх кутах і два містечку. Що довша дуга довкола числа, то частіше воно випадає. Потім будуйте й міняйтеся, скільки забажаєте, і завершуйте хід.</p>
+  <h3>Кубики</h3><p>Перед партією можна обрати, як випадають числа. Рівні кубики: усі 36 можливих кидків перемішано, як колоду, і кожен випадає один раз, тож сімка прийде шість разів, а двійка один. Останні п’ять кидків ніхто не побачить: колоду перед ними перемішують знову. Звичайні: два незалежні кубики, тож за одну партію якесь число може випасти значно частіше або рідше, ніж мало б. На числа не впливає ані те, хто ходить, ані те, людина це чи комп’ютер.</p>
   <h3>Землі</h3><div class="rul">${[0, 1, 2, 3, 4].map(i => `<span>${iconSVG(i)}</span><div>${Rules.LAND_UA[i]}: ${RES[i]}</div>`).join('')}</div>
   <h3>Будівництво</h3><div class="rul"><span>${price('road')}</span><div>Шлях, лягає на межу земель</div><span>${price('hutir')}</span><div>Хутір, 1 слава. Стоїть біля вашого шляху, а сусідні перехрестя мають бути вільні</div><span>${price('town')}</span><div>Містечко, 2 слави. Виростає з хутора</div><span>${price('card')}</span><div>Картка з колоди</div></div>
   <h3>Печеніги</h3><p>Хто кинув 7 і має понад 7 ресурсів, віддає половину; інші не втрачають нічого. Потім він проганяє печенігів на іншу землю й забирає один ресурс у когось із її сусідів. Дружинник робить те саме без втрат. Загарбана земля не родить, доки їх не проженуть.</p>
@@ -410,7 +413,7 @@ function rules() {
   <h3>Керування</h3><p>Перетягуйте, щоб обертати землю, коліщатком або двома пальцями наближайте, правою кнопкою зсувайте. Клавіші: пробіл кидає кубики й завершує хід, 1–6 відповідають кнопкам унизу, стрілки та Enter обирають місце.</p>
   <div class="acts"><button data-x class="go">Зрозуміло</button></div>`);
 }
-$('tLog').onclick = () => { const m = Math.max(1, ...G.stats.rolls); dialog(`<h2>Літопис</h2><h3>Скільки разів випадало число</h3><div class="freq">${G.stats.rolls.slice(2).map((n, i) => `<div>${n || ''}<i style="height:${n / m * 46}px"></i>${i + 2}</div>`).join('')}</div><h3>Події</h3><ul class="logl">${(G.log || []).slice().reverse().map(([p, t]) => `<li style="--c:${col(p).css}"><b>${esc(G.players[p].name)}</b> ${esc(t)}</li>`).join('') || '<li>Ще нічого не сталося</li>'}</ul><div class="acts"><button data-x>Закрити</button></div>`); };
+$('tLog').onclick = () => { const m = Math.max(1, ...G.stats.rolls); dialog(`<h2>Літопис</h2><h3>Скільки разів випадало число</h3><div class="freq">${G.stats.rolls.slice(2).map((n, i) => `<div>${n || ''}<i style="height:${n / m * 46}px"></i>${i + 2}</div>`).join('')}</div><p class="note" style="color:var(--mute);margin-top:6px">${G.bag ? 'Рівні кубики: колода з 36 кидків' : 'Звичайні кубики: чиста випадковість'}. Усього кидків: ${sum(G.stats.rolls)}.</p><h3>Події</h3><ul class="logl">${(G.log || []).slice().reverse().map(([p, t]) => `<li style="--c:${col(p).css}"><b>${esc(G.players[p].name)}</b> ${esc(t)}</li>`).join('') || '<li>Ще нічого не сталося</li>'}</ul><div class="acts"><button data-x>Закрити</button></div>`); };
 /* ── the whole screen on a phone or a tablet ── Android and iPad have a call for it. Safari on iPhone keeps it for video only,
    but a page added to the home screen opens without the browser around it, so there the button explains how to do that */
 const root = document.documentElement, goFull = root.requestFullscreen || root.webkitRequestFullscreen, isFull = () => document.fullscreenElement || document.webkitFullscreenElement, installed = navigator.standalone || matchMedia('(display-mode:standalone),(display-mode:fullscreen)').matches;

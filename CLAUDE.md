@@ -37,6 +37,7 @@ Six files are joined into one page, in this order:
 - Phases: `setupH`, `setupR`, `roll`, `discard`, `raid`, `steal`, `main`, `extra`, `over`. `Rules.actor(G)` says who acts now. On a seven only the one who rolled discards, but `G.need` still holds a number per player, and saves from before 1.3 may ask several.
 - `Rules.topo(map)` returns the lands, crossings and borders of a map. The result is cached.
 - A map with `big: true` is a big party: `Rules.party(map)` gives the fewest and most players, the deck gets `more` cards, and `G` has `line` and `whose`. After `end` the phase is `extra`: `G.cur` is the player who may build now, `G.line` those who come after, `G.whose` the one whose turn has ended. `G.turn` grows only when the line is empty. Those who cannot afford anything are skipped, and so are computers without plans. Normal games have neither field and must play move for move as before.
+- `toss()` throws the dice. An even game has `G.bag`, the rest of a shuffled deck of 36 throws; without the field the dice are independent, which is how old saves go on. The bag is a secret like `G.rng`, so `Rules.view` empties it. The dice must never depend on who throws them: a test compares the odds of every player.
 - `unfair()` defines the number balance: 0 means an even layout. Add any new constraint there and to the tests.
 - `Rules.bot(G)` returns a single next action. The rules must not use any randomness outside `G.rng`.
 

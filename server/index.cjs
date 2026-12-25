@@ -82,7 +82,7 @@ function createServer({ pace = 1, second = 1000, dataDir = '', publicUrl = '', p
     const body = await read(req);
     if (url.pathname === '/api/rooms') {
       allow(create, req); if (rooms.size >= maxRooms) throw new Fail('Забагато кімнат, спробуйте пізніше');
-      const code = newCode(), room = new Room(code, { ...options(code), map: body.map, goal: body.goal, time: body.time }); rooms.set(code, room); return json(res, 200, room.join(body.name));
+      const code = newCode(), room = new Room(code, { ...options(code), map: body.map, goal: body.goal, time: body.time, even: body.even }); rooms.set(code, room); return json(res, 200, room.join(body.name));
     }
     if (parts[1] === 'rooms' && parts[3] === 'join') { allow(search, req); return json(res, 200, roomOf(parts[2]).join(body.name)); }
     if (parts[1] === 'rooms' && parts[3] === 'do') { const room = roomOf(parts[2]), i = room.find(body.token); if (i < 0) return json(res, 403, { error: 'Вашого місця в кімнаті вже немає' }); room.do(i, body); return json(res, 200, { ok: true }); }

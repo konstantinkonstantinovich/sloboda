@@ -129,7 +129,15 @@ const Rules = (() => {
     return G;
   }
 
-  function newGame({ map = 'kolo', goal = 10, players, seed = (Math.random() * 2 ** 31) | 0 }) {
+  /* Two dice. Normally each is thrown on its own. An even game has a bag: all 36 possible throws are shuffled like a deck of cards
+     and each comes up once. The last five are never seen, the bag is filled anew before them, so nobody can count what is left */
+  function toss(G) {
+    if (!G.bag) return [1 + Math.floor(rnd(G) * 6), 1 + Math.floor(rnd(G) * 6)];
+    if (G.bag.length <= 5) G.bag = shuffle(G, Array.from({ length: 36 }, (_, i) => i));
+    const k = G.bag.pop(); return [1 + Math.floor(k / 6), 1 + k % 6];
+  }
+
+  function newGame({ map = 'kolo', goal = 10, even = false, players, seed = (Math.random() * 2 ** 31) | 0 }) {
     const T = topo(map), N = T.tiles.length, big = !!MAPS[map].big;
     const G = { v: 1, map, goal, seed, rng: seed, players: players.map(p => ({ name: p.name, color: p.color, bot: !!p.bot, res: [0, 0, 0, 0, 0], cards: [], guards: 0, road: 0 })) };
     const lands = big ? [5, 5] : [5], M = N - lands.length, w = [0, 2, 3, 1, 4]; // one barrow, on the big map two; the rest split evenly
@@ -174,6 +182,7 @@ const Rules = (() => {
     G.cur = 0; G.turn = 0; G.step = 0; G.phase = 'setupH'; G.free = 0; G.played = false;
     G.dice = null; G.long = -1; G.guard = -1; G.need = null; G.back = null; G.victims = null; G.winner = -1; G.last = -1;
     G.stats = { rolls: Array(13).fill(0) };
+    if (even) G.bag = [];    // filled at the first throw
     if (big) { G.line = []; G.whose = 0; } // who may still build between the turns, and whose turn has just ended
     return G;
   }
@@ -307,7 +316,7 @@ const Rules = (() => {
         break;
       case 'roll': {
         need('roll');
-        const d = [1 + Math.floor(rnd(G) * 6), 1 + Math.floor(rnd(G) * 6)], n = d[0] + d[1];
+        const d = toss(G), n = d[0] + d[1];
         G.dice = d; G.stats.rolls[n]++; ev.push({ t: 'dice', p, d });
         if (n === 7) {
           // only the one who rolled pays, and moving the raider never makes anyone discard
@@ -462,7 +471,7 @@ const Rules = (() => {
 
   /* what player me may know: no random state, no deck order, only totals for the other hands */
   function view(G, me) {
-    const V = JSON.parse(JSON.stringify(G)); delete V.rng; delete V.seed; V.deck = V.deck.map(() => null);
+    const V = JSON.parse(JSON.stringify(G)); delete V.rng; delete V.seed; V.deck = V.deck.map(() => null); if (V.bag) V.bag = [];
     if (G.phase !== 'over') V.players.forEach((p, i) => { if (i !== me) { p.res = [sum(p.res), 0, 0, 0, 0]; p.cards = p.cards.map(() => ({ k: null, turn: 0 })); } });
     return V;
   }

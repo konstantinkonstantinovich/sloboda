@@ -135,6 +135,12 @@ test('the host chooses the time for a turn before the game', async t => {
   assert.equal((await (await fetch(api.base + '/api/rooms')).json()).rooms[0].time, 120); await ok(a.do('start')); await b.until(m => m.G, 'game'); assert.equal(b.table.clock.total, 120000); assert.equal(b.table.clock.p, 0); await refused(a.do('setup', { time: 0 }), /вже почалася/);
 });
 
+test('the host chooses the dice, even ones by default, and their order stays on the server', async t => {
+  const api = await start(t), [a, b] = await table(api); assert.equal(b.room.even, true); assert.match((await b.do('setup', { even: false })).error, /господар/);
+  await ok(a.do('setup', { even: false })); await b.until(m => m.room.even === false, 'ordinary dice'); await ok(a.do('setup', { even: 'yes' })); assert.equal(api.server.rooms.get(a.code).even, false); await ok(a.do('setup', { even: true }));
+  await ok(a.do('start')); await b.until(m => m.G, 'game'); const room = api.server.rooms.get(a.code); room.G.players.forEach(p => { p.bot = true; }); room.wake(0); await b.until(m => m.G.turn > 6, 'a few turns');
+  assert.ok(room.G.bag.length > 5); assert.ok(b.seen.filter(m => m.G).every(m => m.G.bag.length === 0)); assert.equal(room.toJSON().even, true);
+});
 test('an offer prolongs the turn, up to 45 seconds in all', async t => {
   const { a, b, room } = await dealt(t, [[5, 0, 0, 0, 0], [0, 3, 0, 0, 0]], { time: 60 }), left = () => Math.round(room.left() / 1000);
   assert.equal(left(), 60); await ok(b.do('offer', { give: [0, 1, 0, 0, 0], get: [1, 0, 0, 0, 0] })); assert.equal(left(), 75);

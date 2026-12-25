@@ -142,3 +142,23 @@ test('a normal game has no building between the turns', () => {
   const G = game('kolo', 4, 4); while (G.turn === 0) R.act(G, R.bot(G)); G.players.forEach(p => { p.res = [5, 5, 5, 5, 5]; }); G.phase = 'main'; const p = G.cur;
   R.act(G, { t: 'end' }); assert.deepEqual([G.phase, G.cur], ['roll', (p + 1) % 4]);
 });
+
+/* ── the dice ── */
+const throws = (even, seed, count, map = 'kolo') => { // the dice of whole games with their players
+  const out = []; for (let g = 0; out.length < count; g++) { let G = R.newGame({ map, goal: 12, even, seed: seed + g * 101, players: seats(many(map)) }), n = 0; const own = []; while (G.phase !== 'over') { const bot = G.players[G.cur].bot, p = G.cur, e = R.act(G, R.bot(G)).find(x => x.t === 'dice'); if (e) own.push({ d: e.d, p, bot, even: !!G.bag }); if (++n % 40 === 0) G = JSON.parse(JSON.stringify(G)); } out.push(...own.map((t, i) => ({ ...t, i }))); } return out;
+};
+const odds = n => (6 - Math.abs(7 - n)) / 36;
+for (const even of [false, true]) test(`${even ? 'even' : 'ordinary'} dice follow the odds of two dice, for every player alike`, () => {
+  const all = throws(even, 7, 60000); assert.ok(all.every(t => t.even === even && t.d.length === 2 && t.d.every(x => Number.isInteger(x) && x >= 1 && x <= 6)));
+  const near = (list, tell) => { for (let n = 2; n < 13; n++) { const share = list.filter(t => R.sum(t.d) === n).length / list.length, off = 4.5 * Math.sqrt(odds(n) * (1 - odds(n)) / list.length); assert.ok(Math.abs(share - odds(n)) < off, `${tell}: ${n} comes up ${share}`); } };
+  near(all, 'everyone'); for (let p = 0; p < 4; p++) near(all.filter(t => t.p === p), 'player ' + p);
+});
+test('in an even game each of the 36 throws comes up once before the deck is shuffled', () => {
+  const all = throws(true, 3, 4000); let deck = new Set();
+  all.forEach(t => { if (t.i % 31 === 0) deck = new Set(); const k = t.d.join(); assert.ok(!deck.has(k), 'a throw came up twice'); deck.add(k); });
+});
+test('the deck of throws is a secret, and old games go on with ordinary dice', () => {
+  const G = R.newGame({ map: 'kolo', goal: 10, even: true, seed: 5, players: seats(3) }); while (G.turn < 3) R.act(G, R.bot(G));
+  assert.ok(G.bag.length > 5); assert.deepEqual(R.view(G, 0).bag, []); assert.equal(R.view(G, 0).rng, undefined);
+  const old = game('kolo', 5, 3); assert.ok(!('bag' in old)); assert.ok(!('bag' in R.upgrade(old)));
+});
