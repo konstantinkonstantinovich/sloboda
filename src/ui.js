@@ -20,9 +20,10 @@ const NAME = { road: 'Шлях', hutir: 'Хутір', town: 'Містечко', 
 let W, G = null, busy = false, mode = null, seen = -1, open = false, privacy = true, epoch = 0, net = null, room = null, kind = '', reTrade = null;
 
 /* ── menu ── */
+const LOOKS = [['auto', 'Авто'], ['best', 'Найчіткіша'], ['light', 'Легка']]; let look; // picture quality, see quality.js
 const TIMES = [[0, 'Без <small>таймера</small>'], [60, '60 <small>секунд</small>'], [90, '90 <small>секунд</small>'], [120, '120 <small>секунд</small>']], timeText = t => (t ? `${t} секунд на хід` : 'без таймера');
-const cfg = { mode: 'hot', name: '', foes: 2, map: 'kolo', goal: 10, time: 90, seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-']] };
-try { const p = JSON.parse(localStorage.getItem(PREF)); if (p?.seats?.length === 4 && MAPS[p.map]) { Object.assign(cfg, p); if (MAPS[cfg.map].old) cfg.map = 'velyka'; if (!TIMES.some(([t]) => t === cfg.time)) cfg.time = 90; privacy = p.privacy !== false; Sound.on = p.sound !== false; } } catch {}
+const cfg = { mode: 'hot', name: '', foes: 2, map: 'kolo', goal: 10, time: 90, look: 'auto', seats: [['Оксана', 'h'], ['Тарас', 'h'], ['Мотря', 'b'], ['Остап', '-']] };
+try { const p = JSON.parse(localStorage.getItem(PREF)); if (p?.seats?.length === 4 && MAPS[p.map]) { Object.assign(cfg, p); if (MAPS[cfg.map].old) cfg.map = 'velyka'; if (!TIMES.some(([t]) => t === cfg.time)) cfg.time = 90; if (!LOOKS.some(([l]) => l === cfg.look)) cfg.look = 'auto'; privacy = p.privacy !== false; Sound.on = p.sound !== false; } } catch {}
 const prefs = () => { try { localStorage.setItem(PREF, JSON.stringify({ ...cfg, privacy, sound: Sound.on })); } catch {} };
 const miniMap = rows => `<svg viewBox="-1 -1 ${rows[0].length * 1.73 + 2} ${rows.length * 1.5 + 1.5}" aria-hidden="true">${rows.map((r, j) => [...r].map((c, i) => { if (c !== '#') return ''; const x = 0.87 + i * 1.73 + (j & 1) * 0.87, y = 1 + j * 1.5, f = ['#4f7a3a', '#c98a2b', '#8aa84a', '#b65f38', '#a9c6d1'][(i * 3 + j * 2) % 5]; return `<path fill="${f}" d="${[0, 1, 2, 3, 4, 5].map(k => (k ? 'L' : 'M') + (x + Math.cos((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2) + ' ' + (y + Math.sin((60 * k - 30) * Math.PI / 180) * 0.94).toFixed(2)).join('')}Z"/>`; }).join('')).join('')}</svg>`;
 const MODES = { solo: ['Проти комп’ютера', 'ви самі'], hot: ['Один екран', 'по черзі'], net: ['По мережі', 'кожен зі свого пристрою'] };
@@ -140,6 +141,7 @@ const save = () => { if (net) return; try { G.phase === 'over' ? localStorage.re
 $('resume').onclick = () => { Sound.wake(); if (cfg.mode === 'net') return enter(Link.seats().find(s => s.code !== asked)); const s = saved(); if (s) begin(s); };
 
 function begin(g) {
+  look?.settle(1.5); // the first frames of a new land say nothing about the speed of the device
   G = g; epoch++; busy = false; mode = null; seen = -1; open = false; W.idle = false; W.homeSave = null; W.dshow = 0; $('title').hidden = true; $('hud').hidden = false; draw(); W.setGame(G); size(); toast(''); save(); next();
 }
 function toMenu() { if (net) quit(false); leaveTable(); menu(); }
@@ -383,12 +385,29 @@ function rules() {
   <div class="acts"><button data-x class="go">Зрозуміло</button></div>`);
 }
 $('tLog').onclick = () => { const m = Math.max(1, ...G.stats.rolls); dialog(`<h2>Літопис</h2><h3>Скільки разів випадало число</h3><div class="freq">${G.stats.rolls.slice(2).map((n, i) => `<div>${n || ''}<i style="height:${n / m * 46}px"></i>${i + 2}</div>`).join('')}</div><h3>Події</h3><ul class="logl">${(G.log || []).slice().reverse().map(([p, t]) => `<li style="--c:${col(p).css}"><b>${esc(G.players[p].name)}</b> ${esc(t)}</li>`).join('') || '<li>Ще нічого не сталося</li>'}</ul><div class="acts"><button data-x>Закрити</button></div>`); };
+/* ── the whole screen on a phone or a tablet ── Android and iPad have a call for it. Safari on iPhone keeps it for video only,
+   but a page added to the home screen opens without the browser around it, so there the button explains how to do that */
+const root = document.documentElement, goFull = root.requestFullscreen || root.webkitRequestFullscreen, isFull = () => document.fullscreenElement || document.webkitFullscreenElement, installed = navigator.standalone || matchMedia('(display-mode:standalone),(display-mode:fullscreen)').matches;
+const fullButtons = () => {
+  const show = matchMedia('(pointer:coarse)').matches && !installed, on = !!isFull(); $('tFull').hidden = $('full').hidden = !show;
+  $('tFull').querySelector('path').setAttribute('d', on ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'); const name = on ? 'Вийти з повного екрана' : 'На весь екран'; $('tFull').ariaLabel = $('tFull').title = $('full').textContent = name;
+};
+async function full() {
+  if (isFull()) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  if (goFull && (document.fullscreenEnabled || document.webkitFullscreenEnabled)) try { return await goFull.call(root, { navigationUI: 'hide' }); } catch (e) { console.warn('Full screen refused:', e.message); }
+  dialog(`<h2>На весь екран</h2><p>Цей браузер не дозволяє сайтам ховати свої панелі. Зате гру можна додати на початковий екран: вона матиме власну іконку й відкриватиметься без браузера.</p>
+    <ol class="steps"><li>Натисніть «Поділитися» <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2"/></svg>. Якщо кнопки не видно, вона під трьома крапками біля адреси.</li><li>Виберіть «На початковий екран» (Add to Home Screen).</li><li>Якщо є перемикач Open as Web App, залиште його ввімкненим, і натисніть «Додати».</li></ol>
+    ${net || room ? `<p>Гра на початковому екрані не пам’ятає кімнат із браузера. Розпочату партію закінчіть тут, а до нової заходьте вже з іконки за кодом кімнати.</p>` : '<p>Збережена партія лишиться в цьому браузері, а в новій іконці гра почнеться з чистого аркуша.</p>'}<div class="acts"><button class="go" data-x>Зрозуміло</button></div>`);
+}
+$('tFull').onclick = $('full').onclick = full; ['fullscreenchange', 'webkitfullscreenchange'].forEach(n => document.addEventListener(n, fullButtons)); fullButtons();
 $('tCam').onclick = () => { W.homeSave = null; W.fit(false); };
 const snd = () => { $('tSnd').setAttribute('aria-pressed', Sound.on); $('tSnd').querySelector('.w').style.opacity = Sound.on ? 1 : 0; };
 $('tSnd').onclick = () => { Sound.on = !Sound.on; Sound.wake(); snd(); prefs(); };
 $('tMenu').onclick = () => {
   const boss = net && net.host === net.me, lost = net ? G.players.map((p, i) => i).filter(i => net.crowd[i] && !net.crowd[i].online && !net.crowd[i].auto) : [];
-  dialog(`<h2>Меню</h2>${lost.map(i => `<div class="deal"><i style="background:${col(i).css}"></i><div>${esc(G.players[i].name)}<small>немає зв’язку</small></div>${boss ? `<button data-auto="${i}">Хай грає комп’ютер</button>` : ''}</div>`).join('')}<label class="check"><input type="checkbox" id="oFol" ${W.follow ? 'checked' : ''}> Камера під'їжджає до будівництва</label><label class="check"><input type="checkbox" id="oFast" ${W.base > 1 ? 'checked' : ''}> Прискорити анімації вдвічі</label>${net ? '' : `<label class="check"><input type="checkbox" id="oPriv" ${privacy ? 'checked' : ''}> Ховати ресурси між ходами</label>`}<div class="acts"><button id="oRul">Правила</button><button id="oEnd">Вийти в головне меню</button><button class="go" data-x>До гри</button></div><p style="color:var(--mute);margin-top:12px">${net ? `Кімната ${esc(net.code)}. Після виходу можна повернутися з цього ж пристрою.` : 'Партія зберігається в цьому браузері сама.'} Версія ${VERSION}.</p>`);
+  dialog(`<h2>Меню</h2>${lost.map(i => `<div class="deal"><i style="background:${col(i).css}"></i><div>${esc(G.players[i].name)}<small>немає зв’язку</small></div>${boss ? `<button data-auto="${i}">Хай грає комп’ютер</button>` : ''}</div>`).join('')}<label class="check"><input type="checkbox" id="oFol" ${W.follow ? 'checked' : ''}> Камера під'їжджає до будівництва</label><label class="check"><input type="checkbox" id="oFast" ${W.base > 1 ? 'checked' : ''}> Прискорити анімації вдвічі</label>${net ? '' : `<label class="check"><input type="checkbox" id="oPriv" ${privacy ? 'checked' : ''}> Ховати ресурси між ходами</label>`}<h3>Картинка</h3><div class="seg" id="oLook">${pressed(LOOKS, 'l', cfg.look)}</div><p class="note" id="oNow" style="color:var(--mute);margin-top:6px"></p><div class="acts"><button id="oRul">Правила</button><button id="oEnd">Вийти в головне меню</button><button class="go" data-x>До гри</button></div><p style="color:var(--mute);margin-top:12px">${net ? `Кімната ${esc(net.code)}. Після виходу можна повернутися з цього ж пристрою.` : 'Партія зберігається в цьому браузері сама.'} Версія ${VERSION}.</p>`);
+  const now = () => { if ($('oNow')) $('oNow').textContent = `Зараз чіткість ${Math.round(100 * look.now.px / Math.min(devicePixelRatio || 1, 3))} %, рослини ${['рідші', 'трохи рідші', 'густі'][look.now.detail]}${look.fps ? `, ${look.fps} ${plural(look.fps, 'кадр', 'кадри', 'кадрів')} за секунду` : ''}.`; else clearInterval(tickNow); }, tickNow = setInterval(now, 1000); now();
+  $('oLook').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; cfg.look = b.dataset.l; prefs(); look.set(cfg.look); $('oLook').innerHTML = pressed(LOOKS, 'l', cfg.look); now(); };
   $('oFol').onchange = e => { W.follow = e.target.checked; }; $('oFast').onchange = e => { W.speed = W.base = e.target.checked ? 2 : 1; }; if ($('oPriv')) $('oPriv').onchange = e => { privacy = e.target.checked; prefs(); draw(); }; $('oRul').onclick = rules; $('oEnd').onclick = () => { $('dlg').close(); toMenu(); };
   $('dlg').querySelectorAll('[data-auto]').forEach(b => { b.onclick = () => { $('dlg').close(); ask('auto', { player: +b.dataset.auto }); }; });
 };
@@ -399,15 +418,15 @@ function finale() {
 }
 
 /* ── start-up ── */
-const size = () => { const b = $('bar'); W.pad = G ? [$('topbar').offsetHeight + 14, (b.offsetHeight || 40) + 16] : [0, 0]; W.resize(innerWidth, innerHeight); };
+const size = () => { const b = $('bar'); W.pad = G ? [$('topbar').offsetHeight + 14, (b.offsetHeight || 40) + 16] : [0, 0]; const v = $('view'); W.resize(v.clientWidth || innerWidth, v.clientHeight || innerHeight); };
 async function boot(hot) {
   if (asked && Link.here) cfg.mode = 'net'; menu(); snd(); try { await Promise.race([Promise.all([document.fonts.load('700 100px Podkova', '0123456789'), document.fonts.load('600 16px "Golos Text"', 'Слобода')]), new Promise(r => setTimeout(r, 2500))]); } catch {}
   await new Promise(r => setTimeout(r, 30));
   try { W = new World($('view')); } catch (e) { console.error(e); $('wait').textContent = 'Цей браузер не показує 3D-графіку (WebGL). Спробуйте інший браузер або ввімкніть апаратне прискорення.'; return; }
-  W.base = W.speed; addEventListener('resize', size); check(); netPoll();
+  W.base = W.speed; new ResizeObserver(size).observe($('view')); check(); netPoll();
   if (hot?.G && MAPS[hot.G.map]) begin(Rules.upgrade(hot.G)); else demo();
   if (Link.here && asked && Link.seat(asked)) enter(Link.seat(asked)); // only the room named in the address, never another unfinished one
-  let last = performance.now(), slow = 0, n = 0; const loop = now => { if (!W.pause) { const dt = (now - last) / 1000; if (dt < 0.5) { slow += dt; if (++n === 50) { if (slow / n > 0.03 && W.dpr > 0.8) { W.dpr = Math.max(0.75, W.dpr * 0.8); W.r.setPixelRatio(W.dpr); W.pm.uniforms.h.value = W.r.domElement.height / (2 * Math.tan(W.cam.fov * Math.PI / 360)); } slow = n = 0; } } W.frame(dt); } last = now; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+  look = new Quality(devicePixelRatio, cfg.look); W.setQuality(look.now); let last = performance.now(), level = look.now; const loop = now => { if (!W.pause) { const dt = (now - last) / 1000, drawn = look.step(dt); if (look.now !== level) W.setQuality(level = look.now); W.frame(dt, !drawn); } last = now; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
   window.sloboda = { get W() { return W; }, get G() { return G; }, dispatch, begin };
 }
 const hot = window.claude?.hot; hot?.snapshot?.(() => (G && !net ? { G } : {}));

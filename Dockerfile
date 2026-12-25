@@ -11,6 +11,7 @@ ENV NODE_ENV=production PORT=8000 DATA_DIR=/data
 WORKDIR /app
 COPY --from=build /build/package.json /build/index.html ./
 COPY --from=build /build/src/rules.js ./src/
+COPY --from=build /build/app ./app
 COPY --from=build /build/server ./server
 RUN mkdir -p /data && chown node:node /data
 USER node

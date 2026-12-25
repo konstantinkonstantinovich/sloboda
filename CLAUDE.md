@@ -21,13 +21,14 @@ A browser 3D strategy game on three.js for 2-4 players: against the computer, on
 
 ## Structure
 
-Five files are joined into one page, in this order:
+Six files are joined into one page, in this order:
 
 1. `src/rules.js`: a classic script exposing the global `Rules`. It touches neither the DOM nor three.js, so it also runs in Node.
-2. `src/scene.js`: an ES module with the `World` class, the `Sound` object and shared data (`PLAYER`, `iconSVG`).
-3. `src/raider.js`: the sculpting helpers and the `Band` class, the three Pecheneg riders. Same module.
-4. `src/net.js`: the `Link` class, the browser side of network play. Same module.
-5. `src/ui.js`: the end of the same module, so it sees everything above. All of its code sits inside a `{ }` block.
+2. `src/quality.js`: a classic script exposing the global `Quality`, which picks the resolution and the detail for the device. It knows nothing about graphics either.
+3. `src/scene.js`: an ES module with the `World` class, the `Sound` object and shared data (`PLAYER`, `iconSVG`).
+4. `src/raider.js`: the sculpting helpers and the `Band` class, the three Pecheneg riders. Same module.
+5. `src/net.js`: the `Link` class, the browser side of network play. Same module.
+6. `src/ui.js`: the end of the same module, so it sees everything above. All of its code sits inside a `{ }` block.
 
 ### Rules (`rules.js`)
 
@@ -71,6 +72,16 @@ Player names are typed by people: put them into HTML only through `esc()`.
 - Shadows update only while `this.dirty > 0`. When something moves, set `this.dirty = 2`.
 - Animate with `this.anim(duration, fn)`, which respects `this.speed`. Do not use `setTimeout` for motion.
 
+### Picture quality (`quality.js`)
+
+- The loop calls `look.step(dt)` for every frame; `World.setQuality({ px, detail })` applies a level. When `step` returns false, nothing is drawn for that frame: the display itself is being timed, because battery saving on phones gives 30 frames a second however little there is to draw.
+- Sharpness goes last. Never lower the resolution for a device that keeps about 30 frames a second, and never without a way back. Change the rules together with the imaginary devices in `test/quality.test.cjs`.
+- Plants that may be thinned out go through `inst()` with `flat` below 0.17; they are stored in random order for that.
+
+### Web app (`app/`)
+
+The manifest and the icons let a phone put the game on its home screen. The server serves only the files listed in `APP`. Safari on iPhone has no full screen for pages, so `full()` shows instructions there. Everything on the screen edge must respect `env(safe-area-inset-*)`.
+
 ### The band (`raider.js`)
 
 - The three riders are one skinned mesh: every part belongs to one bone, so the whole band is a single draw call. Move bones, never add separate meshes.
@@ -97,5 +108,5 @@ Player names are typed by people: put them into HTML only through `esc()`.
 - The game is original: do not add names, logos, artwork or characters from other games.
 - three.js is pinned to 0.170.0 in `build.sh`. Allowed script sources: cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com. The QR code library is pinned to qrcode-generator 1.4.4 in `ui.js` and is optional.
 - The page also works inside a sandboxed frame: no `alert`, `confirm`, `window.open` or requests to other sites. Requests to the LAN server happen only when `Link.here` is true. Use `localStorage` only inside `try/catch`.
-- Respect `prefers-reduced-motion`. Check the layout at 390, 720 and 1440 px wide.
+- Respect `prefers-reduced-motion`. Check the layout at 390, 720 and 1440 px wide, and at 844 x 390 for a phone on its side.
 - In-game Ukrainian text: numerals go through `plural()`, no emoji.

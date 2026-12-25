@@ -234,7 +234,7 @@ const Sound = {
 
 class World {
   constructor(cv) {
-    const r = this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
+    const r = this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: (devicePixelRatio || 1) < 2.5, powerPreference: 'high-performance' }); // on a very dense screen smoothing cannot be seen and only takes memory
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.shadowMap.autoUpdate = false;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92; r.autoClear = false;
     this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(32, 1, 0.5, 900);
@@ -348,7 +348,7 @@ class World {
 
   setGame(G) {
     this.G = G; this.T = Rules.topo(G.map); const T = this.T;
-    this.land.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); }); this.land.clear(); this.sites = {}; this.anims.clear(); this.spin = []; this.bob = []; this.mills = []; this.smoke = []; this.solids = []; this.flora = []; this.burnt = -1; this.fresh = true; this.clearMarks();
+    this.land.traverse(o => { if (o.geometry && !o.userData.keep) o.geometry.dispose(); }); this.land.clear(); this.sites = {}; this.anims.clear(); this.spin = []; this.bob = []; this.mills = []; this.smoke = []; this.solids = []; this.flora = []; this.thin = []; this.burnt = -1; this.fresh = true; this.clearMarks();
     this.tm = new Map(T.tiles.map(t => [t.q + '|' + t.r, t.id])); this.rnd = mulberry((G.look ?? G.seed) ^ 991);
     // height grid
     const ex = Math.max(...T.tiles.map(t => Math.abs(t.x))) + INR + 6, ez = Math.max(...T.tiles.map(t => Math.abs(t.z))) + S + 6, c = 0.17, n = Math.ceil(2 * ex / c) + 1, m = Math.ceil(2 * ez / c) + 1;
@@ -436,6 +436,7 @@ class World {
   stand(m, i, a, flat = 1) { _e.set(a[6] || 0, a[3], (a[6] || 0) * 0.7); _m.compose(_v.set(a[0], a[1], a[2]), _q.setFromEuler(_e), _s.set(flat ? a[4] : 0, a[4] * (a[5] || 1) * flat, flat ? a[4] : 0)); m.setMatrixAt(i, _m); }
   inst(geo, mat, list, shadow = true, tint, flat) { // list: [x,y,z,ry,s,sy?,tilt?]; flat: how much of the height is left when the raiders trample it
     if (!list.length) return; const m = new THREE.InstancedMesh(geo, mat, list.length); m.userData.keep = true;
+    if (flat && flat < 0.17) { const q = mulberry(list.length); for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(q() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } this.thin.push({ m, n: list.length, crop: flat < 0.145 }); } // in random order, so that drawing fewer of them thins the whole land evenly
     list.forEach((a, i) => { this.stand(m, i, a); if (tint) m.setColorAt(i, _c.setRGB(...tint(a, i))); }); if (flat !== undefined) this.flora.push({ m, list, flat, down: [] });
     m.castShadow = shadow; m.receiveShadow = true; m.computeBoundingSphere(); this.land.add(m); return m;
   }
@@ -483,7 +484,7 @@ class World {
     const v = (h = 0.16) => () => { const k = 1 - h + r() * h * 2, w = (r() - 0.5) * 0.12; return [k + w, k, k - w]; };
     this.inst(this.g.oak[0], this.fm.leaf, L.oak0, true, v(0.2), 0); this.inst(this.g.oak[1], this.fm.leaf, L.oak1, true, v(0.2), 0); this.inst(this.g.spruce[0], this.fm.needle, L.spruce, true, v(0.2), 0); this.inst(this.g.trunk, this.fm.bark, L.trunk, true, undefined, 0.2); // stumps are left
     this.inst(this.g.wheat, this.fm.wheat, L.wheat, true, v(0.14), 0.14); this.inst(this.g.grass, this.fm.grass, L.grass, false, v(), 0.15); this.inst(this.g.grass, this.fm.dry, L.dry, false, v(), 0.15); this.inst(this.g.flower, this.fm.flower, L.flower, false, v(0.1), 0.15); this.inst(this.g.reed, this.fm.reed, L.reed, true, v());
-    this.flushRocks();
+    this.flushRocks(); this.thinOut();
   }
   rock(x, z, s, c) { const g = new THREE.IcosahedronGeometry(s, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { _v.fromBufferAttribute(p, i); const k = 0.72 + 0.5 * vn(_v.x * 4 / s * 0.3 + x * 5 + 90, _v.y * 4 / s * 0.3 + _v.z * 3 / s + z * 5 + 90); p.setXYZ(i, _v.x * k * 1.15, _v.y * k * 0.72, _v.z * k); } g.computeVertexNormals(); const m = this.mesh({ k: 'stone', c, g: finish(g, (a, b, d) => [a + d, b]), p: [x, this.y(x, z) + s * 0.2, z], r: [0, x * 9, 0] }); (this.rocks ||= []).push(m); this.solid(x, z, s, 1.5); this.shade(x, z, s * 2.4, 0.4); }
   flushRocks() { if (!this.rocks?.length) return; const m = new THREE.Mesh(mergeMeshes(this.rocks), this.bm); m.castShadow = m.receiveShadow = true; this.land.add(m); this.rocks = []; }
@@ -507,7 +508,7 @@ class World {
     this.tok = []; const T = this.T;
     T.tiles.forEach(t => {
       const n = this.G.tiles[t.id].num; if (!n) return;
-      const c = canvas(256), x = c.getContext('2d'), w = Rules.pips(n), hot = w === 5, cx = 128;
+      const k = (devicePixelRatio || 1) > 1.4 ? 2 : 1, c = canvas(256 * k), x = c.getContext('2d'), w = Rules.pips(n), hot = w === 5, cx = 128; x.scale(k, k); // twice the detail for dense screens
       x.fillStyle = '#e9e4d6'; x.fillRect(0, 0, 256, 256); const q = mulberry(n * 31 + t.id); for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(${q() < 0.5 ? '90,84,70' : '255,255,250'},${q() * 0.16})`; x.beginPath(); x.arc(q() * 256, q() * 256, 1 + q() * 5, 0, TAU); x.fill(); }
       const col = hot ? '#b3121f' : '#26221b'; x.lineWidth = 13; x.lineCap = 'butt'; // the arc shows how often the number comes up
       for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + (i - 2.5) * TAU / 5 + 0.09; x.strokeStyle = i < w ? col : 'rgba(60,52,38,.17)'; x.beginPath(); x.arc(cx, cx, 106, a, a + TAU / 5 - 0.18); x.stroke(); }
@@ -766,14 +767,20 @@ class World {
   /* ── camera ── */
   /* pad: pixels taken by the panels at the top and bottom, off: shift of the view into the free area */
   resize(w, h) {
-    const c = this.r.domElement, a = w / h; this.dpr ||= Math.min(devicePixelRatio || 1, 2); this.r.setPixelRatio(this.dpr); this.r.setSize(w, h, false);
+    const c = this.r.domElement, a = w / h; this.dpr ||= Math.min(devicePixelRatio || 1, 3); this.r.setPixelRatio(this.dpr); this.r.setSize(w, h, false);
     this.cam.aspect = a; this.cam.fov = w < h ? 40 : 32; this.dc.aspect = a; this.dc.fov = w < h ? 52 : 34; this.dc.updateProjectionMatrix();
     this.offT = this.idle ? [w > 760 ? -w * 0.2 : 0, 0] : [0, (this.pad[1] - this.pad[0]) / 2]; if (!this.off || this.idle || this.off[0] !== this.offT[0]) this.off = this.offT.slice(); this.shift();
     this.pm.uniforms.h.value = c.height / (2 * Math.tan(this.cam.fov * Math.PI / 360));
     const k = a.toFixed(1) + '|' + this.pad + '|' + this.idle; if (this.T && k !== this.lastK) { const first = !this.lastK || this.idle || this.fresh; this.lastK = k; this.fresh = false; this.homeSave = null; this.fit(first); }
   }
+  /* quality: canvas pixels per CSS pixel, and how rich the scenery is, see quality.js */
+  setQuality({ px, detail }) {
+    if (px !== this.dpr) { this.dpr = px; this.r.setPixelRatio(px); this.pm.uniforms.h.value = this.r.domElement.height / (2 * Math.tan(this.cam.fov * Math.PI / 360)); }
+    if (detail === this.detail) return; this.detail = detail; this.thinOut(); const s = this.sun.shadow, n = detail === 2 ? 2048 : 1024; if (s.mapSize.x !== n) { s.mapSize.set(n, n); s.map?.dispose(); s.map = null; } this.dirty = 2;
+  }
+  thinOut() { const k = [0.4, 0.7, 1][this.detail ?? 2]; this.thin?.forEach(({ m, n, crop }) => { m.count = Math.ceil(n * (crop ? (1 + k) / 2 : k)); }); }
   shift() { const c = this.r.domElement; this.cam.setViewOffset(c.clientWidth || innerWidth, c.clientHeight || innerHeight, this.off[0], this.off[1], c.clientWidth || innerWidth, c.clientHeight || innerHeight); this.cam.updateProjectionMatrix(); }
-  homeView() { const [ex, ez] = this.ext, a = this.cam.aspect, t = Math.tan(this.cam.fov * Math.PI / 360), W = ex - 3.7, H = ez - 4, free = clamp(1 - (this.pad[0] + this.pad[1]) / innerHeight, 0.4, 1), d = Math.max(W / (t * a), H * 0.8 / (t * free)) + 3; return { t: new THREE.Vector3(0, 0, 0.6), d: Math.min(d, 128), p: a < 0.8 ? 0.62 : 0.8, a: 0 }; }
+  homeView() { const [ex, ez] = this.ext, a = this.cam.aspect, t = Math.tan(this.cam.fov * Math.PI / 360), W = ex - 3.7, H = ez - 4, free = clamp(1 - (this.pad[0] + this.pad[1]) / (this.r.domElement.clientHeight || innerHeight), 0.4, 1), d = Math.max(W / (t * a), H * 0.8 / (t * free)) + 3; return { t: new THREE.Vector3(0, 0, 0.6), d: Math.min(d, 128), p: a < 0.8 ? 0.62 : 0.8, a: 0 }; }
   fit(now) { if (!this.T) return; const v = this.homeView(); if (now) { this.fly = null; this.o.target.copy(v.t); this.cam.position.set(Math.sin(v.a) * Math.sin(v.p), Math.cos(v.p), Math.cos(v.a) * Math.sin(v.p)).multiplyScalar(v.d).add(v.t); this.o.update(); } else this.flyTo(v.t, v.d, v.p, 0, 1.1); }
   flyTo(t, d, p, a, dur = 0.9) { const o = this.o, s = new THREE.Spherical().setFromVector3(this.cam.position.clone().sub(o.target)); this.fly = { k: 0, dur, t0: o.target.clone(), t1: t.clone(), d0: s.radius, d1: d ?? s.radius, p0: s.phi, p1: p ?? s.phi, a0: s.theta, a1: a ?? s.theta }; }
   watch(x, z, kind) { // the camera moves in on a construction site, then returns
@@ -785,7 +792,7 @@ class World {
   unwatch() { const h = this.homeSave; this.homeSave = null; if (h && this.follow) this.flyTo(h.t, h.d, h.p, h.a, 1.0); }
 
   /* ── frame ── */
-  frame(dt) {
+  frame(dt, blind = false) {
     dt = Math.min(dt, 0.1); this.time += dt; // slow devices show fewer frames, not a slower game
     U.t.value = this.time;
     for (const a of [...this.anims]) { a.t += dt * this.speed; const k = Math.min(1, a.t / a.dur); a.fn(Math.min(a.t, a.dur), k); if (k >= 1) { this.anims.delete(a); a.res(); } }
@@ -798,8 +805,9 @@ class World {
     this.spin?.forEach(b => { b.rotation.z -= dt * 0.7; }); this.bob?.forEach(b => { b.m.position.y = 0.2 + Math.sin(this.time * 1.3 + b.p) * 0.045; b.m.rotation.z = Math.sin(this.time * 1.1 + b.p) * 0.05; b.m.rotation.x = Math.cos(this.time * 0.9 + b.p) * 0.03; });
     this.smoke?.forEach(s => { s.t -= dt; if (s.t < 0) { s.t = 0.5 + Math.random() * 0.5; this.puff(s.x, s.y, s.z, { n: 1, s: 0.22, gr: 3, a: 0.26, vy: 0.5, v: 0.12, spread: 0.04, life: 3, c: s.c }); } });
     this.marks.forEach((m, i) => { const h = i === this.hot; m.o.scale.setScalar(h ? 1.28 : 1 + 0.07 * Math.sin(this.time * 4 + i)); m.front.material.opacity = h ? 1 : 0.82; });
-    if (Math.floor(this.time * 3) !== this.lastS) { this.lastS = Math.floor(this.time * 3); this.dirty = Math.max(this.dirty, 1); } // tree and windmill shadows update three times a second
-    if (this.dirty > 0) { this.r.shadowMap.needsUpdate = true; this.dirty--; }
+    const pace = [1, 2, 3][this.detail ?? 2]; if (Math.floor(this.time * pace) !== this.lastS) { this.lastS = Math.floor(this.time * pace); this.dirty = Math.max(this.dirty, 1); } // tree and windmill shadows update up to three times a second
+    if (blind) return; // the display is being measured, see quality.js
+    if (this.dirty > 0 && (this.time < 2 || this.time - (this.litAt ?? -1) > [0.2, 0.08, 0][this.detail ?? 2])) { this.r.shadowMap.needsUpdate = true; this.dirty--; this.litAt = this.time; } // moving shadows are the first thing to slow down
     this.r.clear(); this.r.render(this.scene, this.cam);
     if (this.dshow) { this.r.clearDepth(); this.r.shadowMap.needsUpdate = true; this.r.render(this.ds, this.dc); this.dirty = Math.max(this.dirty, 1); }
   }

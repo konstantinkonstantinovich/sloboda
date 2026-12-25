@@ -2,6 +2,22 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0-beta.6] - 2026-12-25
+
+### Added
+
+- Full screen on phones and tablets: a button in the main menu and next to the game menu. Safari on iPhone does not allow it for pages, so there the button explains how to add the game to the home screen, where it opens without the browser. The game has its own icon for that.
+- Picture quality in the game menu: automatic, sharpest or light, with the current state shown.
+
+### Changed
+
+- The picture uses the full density of the screen, up to three pixels per point instead of two. Number stones are drawn twice as sharp.
+- A phone lying on its side gets a low panel in one row, so the whole land is visible.
+
+### Fixed
+
+- The picture on phones became blurred and stayed so: one stutter, or the 30 frames a second of the battery saving mode, was enough to lower the resolution for good. Now slow devices give up grass and shadows before sharpness, battery saving is recognised, and the quality comes back.
+
 ## [1.3.0-beta.5] - 2026-12-25
 
 ### Changed

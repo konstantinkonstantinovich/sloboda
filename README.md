@@ -33,6 +33,8 @@ If a device cannot connect, allow incoming connections for Node.js in the firewa
 
 Before creating a room the host picks the time for a turn: none, 60, 90 or 120 seconds. When it runs out, the game finishes the turn itself without building or spending anything, so nobody waits for a player who has left.
 
+On a phone the button with four corners opens the game in full screen. On iPhone, add the page to the home screen instead: Share, then Add to Home Screen.
+
 A player who reloads the page or loses the connection returns to the same seat. The room host can let the computer play for someone who is away. Rooms live in the server's memory, so stopping the server ends the games; set `DATA_DIR=./data` to keep them on disk.
 
 The server runs the rules and sends each player only their own resources and cards. Started with `npm start` it is meant for a trusted home network: the traffic is not encrypted, so do not expose it to the internet.
@@ -112,6 +114,7 @@ npm test        # rules, balance, 300 automated games and the server
 | File | Contents |
 | --- | --- |
 | `src/rules.js` | rules, maps, balance and the computer player; no graphics |
+| `src/quality.js` | choice of resolution and detail for the speed of the device; no graphics |
 | `src/scene.js` | the three.js world: terrain, water, plants, buildings, dice, camera, sound |
 | `src/raider.js` | the band of Pecheneg riders: models, riding, where they stand |
 | `src/net.js` | the browser side of network play |

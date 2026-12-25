@@ -19,6 +19,8 @@ const { Room, Fail } = require('./room.cjs');
 const { Store } = require('./store.cjs');
 
 const PAGE = path.join(__dirname, '../index.html');
+/* files of the web app: what a phone needs to put the game on its home screen */
+const APP = { 'manifest.webmanifest': 'application/manifest+json', 'icon.svg': 'image/svg+xml', 'icon-180.png': 'image/png', 'icon-512.png': 'image/png' };
 const { version } = require('../package.json');
 const CODE_LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ', MAX_BODY = 8192; // room codes use letters that are hard to mix up: no I and O
 const LOBBY_IDLE = 20 * 60e3, GAME_IDLE = 6 * 3600e3;
@@ -62,6 +64,7 @@ function createServer({ pace = 1, second = 1000, dataDir = '', publicUrl = '', p
       const html = fs.readFileSync(PAGE, 'utf8').replace('<html lang="uk">', '<html lang="uk" data-lan="1">');
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }); return res.end(html);
     }
+    if (get && parts[0] === 'app' && parts.length === 2 && Object.hasOwn(APP, parts[1])) { res.writeHead(200, { 'content-type': APP[parts[1]], 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' }); return res.end(fs.readFileSync(path.join(__dirname, '../app', parts[1]))); }
     if (parts[0] !== 'api') { res.writeHead(404); return res.end(); }
     if (get && url.pathname === '/api/health') return json(res, 200, { ok: true, version, rooms: rooms.size, uptime: Math.round((Date.now() - started) / 1000) });
     allow(busy, req);

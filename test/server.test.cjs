@@ -195,6 +195,13 @@ test('private rooms are found only by code', async t => {
   assert.equal((await get('/api/rooms/' + a.code.toLowerCase())).host, 'Ann'); assert.match((await get('/api/rooms/ZZZZZZ')).error, /немає/);
 });
 
+test('the files of the web app are served, and nothing else', async t => {
+  const api = await start(t), get = p => fetch(api.base + p), man = await get('/app/manifest.webmanifest'); assert.match(man.headers.get('content-type'), /manifest/); const m = await man.json();
+  for (const i of m.icons) { const r = await get('/app/' + i.src); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), i.type); assert.ok((await r.arrayBuffer()).byteLength > 1000); }
+  assert.equal(new URL(m.start_url, api.base + '/app/manifest.webmanifest').pathname, '/'); const html = await (await get('/')).text(); for (const [, href] of html.matchAll(/href="(app\/[^"]+)"/g)) assert.equal((await get('/' + href)).status, 200, href);
+  for (const p of ['/app/', '/app/../package.json', '/app/%2e%2e%2fpackage.json', '/app/constructor', '/server/index.cjs']) assert.equal((await get(p)).status, 404, p);
+});
+
 test('guessing codes and flooding are slowed down', async t => {
   const api = await start(t, { limits: true, trustProxy: true }), from = (ip, p = '/api/rooms/ZZZZ') => fetch(api.base + p, { headers: { 'x-forwarded-for': 'spoofed, ' + ip } }).then(r => r.status); let last;
   for (let i = 0; i < 61; i++) last = await from('10.0.0.1'); assert.equal(last, 429); assert.equal(await from('10.0.0.2'), 400, 'other players are not affected'); assert.equal(await from('10.0.0.1', '/api/health'), 200);
