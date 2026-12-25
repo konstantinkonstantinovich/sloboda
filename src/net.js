@@ -6,10 +6,16 @@ class Link {
   static async call(path, body) {
     try { const r = await fetch('/api/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return await r.json(); } catch { return { error: 'Немає зв’язку з сервером гри' }; }
   }
-  static load() { try { return JSON.parse(localStorage.getItem('sloboda.net')); } catch { return null; } }
-  static store(v) { try { v ? localStorage.setItem('sloboda.net', JSON.stringify(v)) : localStorage.removeItem('sloboda.net'); } catch {} }
+  /* seats this browser holds, the latest first: leaving one game must not get in the way of joining another */
+  static seats() {
+    try { const old = JSON.parse(localStorage.getItem('sloboda.net')), list = JSON.parse(localStorage.getItem('sloboda.seats')) || []; return old?.token && !list.some(s => s.code === old.code) ? [...list, old] : list; } catch { return []; }
+  }
+  static seat(code) { return Link.seats().find(s => s.code === code); }
+  static write(list) { try { localStorage.setItem('sloboda.seats', JSON.stringify(list.slice(0, 8))); localStorage.removeItem('sloboda.net'); } catch {} }
+  static keep(s) { Link.write([s, ...Link.seats().filter(x => x.code !== s.code)]); }
+  static forget(code) { Link.write(Link.seats().filter(x => x.code !== code)); }
 
-  constructor({ code, token }, on) { this.code = code; this.token = token; this.on = on; this.queue = []; this.up = true; Link.store({ code, token }); this.open(); }
+  constructor({ code, token }, on) { this.code = code; this.token = token; this.on = on; this.queue = []; this.up = true; Link.keep({ code, token }); this.open(); }
   open() {
     if (this.dead) return;
     const s = this.es = new EventSource(`/api/rooms/${this.code}/live?token=${this.token}`);
@@ -23,5 +29,5 @@ class Link {
     };
   }
   do(op, data) { return Link.call(`rooms/${this.code}/do`, { ...data, token: this.token, op }); }
-  close(forget) { this.dead = true; this.es?.close(); if (forget) Link.store(null); }
+  close(forget) { this.dead = true; this.es?.close(); if (forget) Link.forget(this.code); }
 }

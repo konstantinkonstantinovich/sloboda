@@ -67,7 +67,7 @@ Or run `npm start` and open http://localhost:8000, which also enables network pl
 
 Two awards are worth 2 glory each: the longest road (at least 5 segments in a row) and Defender of the Land (at least 3 Guardsman cards played).
 
-**The Pecheneg.** On a roll of 7, every player holding more than 7 resources gives up half of them. The player who rolled then drives the Pecheneg to another land and takes a resource from one of its neighbours. An occupied land yields nothing, but its first harvest after being freed is larger by 1.
+**The Pecheneg.** A player who rolls 7 while holding more than 7 resources gives up half of them; the others lose nothing. The same player then drives the Pecheneg to another land and takes one resource from one of its neighbours. A Guardsman card moves him in the same way without any loss. An occupied land yields nothing until he is driven off.
 
 **Trading.** The storehouse swaps 4 identical resources for 1 of your choice. A homestead next to a fair lowers the rate to 3:1 or 2:1. Trades between players are open to any agreement.
 

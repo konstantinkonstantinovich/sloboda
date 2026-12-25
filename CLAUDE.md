@@ -32,7 +32,7 @@ Four files are joined into one page, in this order:
 
 - The game state `G` is plain JSON, including the random generator (`G.rng`). Keep classes and functions out of it.
 - The only way to change the state is `Rules.act(G, action)`. It returns a list of events and throws an error with a message for the player when the action is not allowed.
-- Phases: `setupH`, `setupR`, `roll`, `discard`, `raid`, `steal`, `main`, `over`. `Rules.actor(G)` says who acts now: during `discard` that is not always `G.cur`.
+- Phases: `setupH`, `setupR`, `roll`, `discard`, `raid`, `steal`, `main`, `over`. `Rules.actor(G)` says who acts now. On a seven only the one who rolled discards, but `G.need` still holds a number per player, and saves from before 1.3 may ask several.
 - `Rules.topo(map)` returns the lands, crossings and borders of a map. The result is cached.
 - `unfair()` defines the number balance: 0 means an even layout. Add any new constraint there and to the tests.
 - `Rules.bot(G)` returns a single next action. The rules must not use any randomness outside `G.rng`.

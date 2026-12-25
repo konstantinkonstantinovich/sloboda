@@ -325,7 +325,7 @@ class World {
     const mesh = new THREE.Mesh(geo, this.terrainMat()); mesh.receiveShadow = mesh.castShadow = true; this.land.add(mesh);
     this.water(); this.scatter(); this.tokens(); this.fairs();
     const color = p => G.players[p].color; Object.entries(G.owner).forEach(([v, o]) => this.build(o.town ? 'town' : 'hutir', color(o.p), +v, false)); Object.entries(G.roads).forEach(([e, p]) => this.build('road', color(p), +e, false));
-    G.tiles.forEach((t, i) => this.setRich(i, t.rich)); this.placeRaider(G.raider); this.aot.needsUpdate = true; this.dirty = 3; this.fresh = true; this.lastK = ''; this.fit(true);
+    this.placeRaider(G.raider); this.aot.needsUpdate = true; this.dirty = 3; this.fresh = true; this.lastK = ''; this.fit(true);
   }
   bk(t) { return ((t.r + 12) * 32 + t.q + 12) * 4; }
   shade(x, z, r, a) { const [ex, ez] = this.ext, sx = 512 / ex, sz = 512 / ez, c = this.ax; c.save(); c.translate((x + ex) * sx, (z + ez) * sz); c.scale(sx * r, sz * r); const g = c.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.6})`); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill(); c.restore(); }
@@ -357,8 +357,7 @@ class World {
           else {float cr=texture2D(uN,P*.16).b;k=mix(C(.5,.43,.25),C(.66,.57,.37),f)*(.72+.4*g);k*=mix(.55,1.,smoothstep(.02,.14,cr));k=mix(k,verge,smoothstep(.45,.75,n)*.6);}
           float vg=1.-smoothstep(.32,.62,e+(f-.5)*.5);c=mix(k,verge,vg);rgh=mix(rgh,.95,vg);
           float tr=1.-smoothstep(.05,.17,e+(f-.5)*.12);c=mix(c,C(.68,.59,.43)*(.8+.35*g),tr*.8);
-          glow=vec3(1.,.72,.25)*B.g*(.1+.75*smoothstep(1.1,.0,e))+vec3(.12,.3,.03)*B.b*(.5+.5*sin(uT*2.+H.w*3.))*.35;
-          c=mix(c,c*vec3(.85,1.22,.7),B.b);
+          glow=vec3(1.,.72,.25)*B.g*(.1+.75*smoothstep(1.1,.0,e));
         }
         float sand=smoothstep(.44,.2,vW.y+(f-.5)*.14)*(land?0.:1.);c=mix(c,mix(C(.78,.7,.52),C(.67,.57,.41),f)*(.85+.25*g),sand);
         float wetS=smoothstep(.13,.02,vW.y)*(land?0.:1.);c*=mix(1.,.5,wetS);rgh=mix(rgh,.35,wetS*.8);
@@ -458,12 +457,10 @@ class World {
       const top = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.8 }), side = this.tokSide ||= new THREE.MeshStandardMaterial({ color: 0xa79f8c, roughness: 0.95 });
       const g = new THREE.Group(), m = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.1, 0.24, 40), [side, top, side]); m.castShadow = m.receiveShadow = true;
       const tilt = new THREE.Group(); tilt.add(m); tilt.rotation.x = 0.3; tilt.position.y = 0.34; g.add(tilt);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.07, 8, 48).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xffc83d, emissive: 0xd98a00, emissiveIntensity: 0.6, roughness: 0.3, metalness: 0.6 })); ring.position.y = 0.05; ring.visible = false; tilt.add(ring);
       const up = this.G.tiles[t.id].land === 0 ? 0.8 : this.G.tiles[t.id].land === 2 ? 0.25 : 0; if (up) { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.85, up + 0.4, 18), side); b.position.y = up / 2; b.castShadow = b.receiveShadow = true; g.add(b); tilt.position.y += up; }
-      g.position.set(t.x, this.y(t.x, t.z), t.z); this.land.add(g); this.tok[t.id] = { g, ring, tilt }; this.shade(t.x, t.z, 1.6, 0.45);
+      g.position.set(t.x, this.y(t.x, t.z), t.z); this.land.add(g); this.tok[t.id] = { g, tilt }; this.shade(t.x, t.z, 1.6, 0.45);
     });
   }
-  setRich(i, on) { const t = this.tok[i]; if (t) t.ring.visible = on; this.bd[this.bk(this.T.tiles[i]) + 2] = on ? 200 : 0; this.bt.needsUpdate = true; }
   /* fairs: a jetty, a boat and a trade sign */
   fairs() {
     const T = this.T; this.G.fairs.forEach((f, i) => {

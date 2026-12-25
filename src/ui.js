@@ -44,7 +44,7 @@ const check = () => {
   $('wait').textContent = few ? (m === 'net' ? 'Зачекайте на гравців або додайте комп’ютер.' : 'Потрібно щонайменше два гравці.') : ''; again();
 };
 /* the button that returns to an unfinished game */
-const again = () => { $('resume').hidden = cfg.mode === 'net' ? !(Link.here && !room && Link.load()) : cfg.mode === 'hot' ? !saved() || saved().solo : !saved()?.solo; $('resume').textContent = cfg.mode === 'net' ? 'Повернутися до кімнати' : 'Продовжити збережену'; };
+const again = () => { const last = Link.here && !room && Link.seats().find(s => s.code !== asked); $('resume').hidden = cfg.mode === 'net' ? !last : cfg.mode === 'hot' ? !saved() || saved().solo : !saved()?.solo; $('resume').textContent = cfg.mode === 'net' ? 'Повернутися до кімнати ' + (last?.code || '') : 'Продовжити збережену'; };
 $('modes').onclick = e => { const b = e.target.closest('[data-mode]'); if (!b || room) { if (b && b.dataset.mode !== 'net') $('wait').textContent = 'Спершу вийдіть із кімнати.'; return; } cfg.mode = b.dataset.mode; menu(); prefs(); };
 $('foes').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { cfg.foes = +b.dataset.f; menu(); prefs(); } };
 $('soloName').oninput = e => { cfg.name = e.target.value; prefs(); };
@@ -54,9 +54,9 @@ let rooms = null, poll = 0, asked = /^#[A-Z]{4,6}$/.test(location.hash) ? locati
 function netPane() {
   const el = $('paneNet'); if (el.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && !room) return netList();
   if (!Link.here) { el.innerHTML = `<h2>Як зіграти по мережі</h2><p>Один комп’ютер запускає сервер гри, решта під’єднується з телефонів чи ноутбуків у тому самому Wi-Fi. Ця сторінка відкрита без сервера, тож:</p><ol><li>Завантажте гру з <a href="https://github.com/konstantinkonstantinovich/sloboda" target="_blank" rel="noopener">GitHub</a> і встановіть Node.js.</li><li>У папці гри виконайте <code>npm start</code>.</li><li>Відкрийте на кожному пристрої адресу, яку покаже термінал.</li></ol>`; return; }
-  if (!room) { el.innerHTML = `<label class="field">Ваше ім’я<input id="netName" maxlength="14" autocomplete="off" value="${esc(cfg.name)}"></label><h2 id="roomHead">Відкриті кімнати</h2><label class="field" id="codeRow" hidden>Код кімнати із запрошення<input id="roomCode" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(asked)}"></label><div id="roomList" style="margin-top:10px"></div>`; $('roomCode').oninput = e => { const v = e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); if (v.length === 6) { asked = v; netPoll(); } else if (asked) { asked = ''; if (rooms) rooms.rooms = []; netList(); } }; $('netName').oninput = e => { cfg.name = e.target.value; prefs(); }; netList(); return; }
+  if (!room) { el.innerHTML = `<label class="field">Ваше ім’я<input id="netName" maxlength="14" autocomplete="off" value="${esc(cfg.name)}"></label><h2 id="roomHead">Відкриті кімнати</h2><label class="field" id="codeRow" hidden>Код кімнати із запрошення<input id="roomCode" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(asked)}"></label><div id="roomList" style="margin-top:10px"></div>`; $('roomCode').oninput = e => { const v = e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); if (v.length === 6) { asked = v; again(); netPoll(); } else if (asked) { asked = ''; if (rooms) rooms.rooms = []; again(); netList(); } }; $('netName').oninput = e => { cfg.name = e.target.value; prefs(); }; netList(); return; }
   const host = room.you === room.host, url = (rooms?.urls?.find(u => u === location.origin) || (/localhost|127\.0\.0\.1/.test(location.hostname) && rooms?.urls?.[0]) || location.origin) + '/#' + room.code;
-  el.innerHTML = `<h2>Кімната ${room.code}</h2><div class="invite"><div>${rooms?.private ? 'Надішліть це посилання друзям' : 'Відкрийте на іншому пристрої в цьому Wi-Fi'}<b>${esc(url)}</b></div><div id="qr"></div></div>
+  el.innerHTML = `<h2>Кімната <span class="copy">${room.code}</span></h2><div class="invite"><div>${rooms?.private ? 'Надішліть це посилання друзям' : 'Відкрийте на іншому пристрої в цьому Wi-Fi'}<b class="copy">${esc(url)}</b></div><div id="qr"></div></div>
     ${room.seats.map((s, i) => `<div class="room ${s ? '' : 'free'}"><i style="background:${PLAYER[i].css}"></i><div>${s ? esc(s.name) : 'Вільне місце'}<small>${!s ? 'чекаємо на гравця' : [i === room.you && 'це ви', s.bot && 'комп’ютер', i === room.host && 'господар кімнати', !s.bot && !s.online && 'немає зв’язку'].filter(Boolean).join(', ') || 'на зв’язку'}</small></div>${!host || i === room.you ? '' : s ? `<button type="button" data-free="${i}">Звільнити</button>` : `<button type="button" data-bot="${i}">Комп’ютер</button>`}</div>`).join('')}
     ${host ? '' : `<p class="note">${esc(MAPS[room.map].name)}, до ${room.goal} слави. Партію почне ${esc(room.seats[room.host]?.name || 'господар')}.</p>`}<div class="acts"><button type="button" data-leave>Вийти з кімнати</button></div>`;
   qr(url);
@@ -64,9 +64,9 @@ function netPane() {
 function netList() {
   const el = $('roomList'); if (!el) return; const list = rooms?.rooms || [], hidden = !!rooms?.private;
   $('codeRow').hidden = !hidden; $('roomHead').textContent = hidden ? 'Приєднатися за кодом' : 'Відкриті кімнати';
-  el.innerHTML = rooms?.error ? `<p class="note">${esc(rooms.error)}</p>` : list.map(r => `<div class="room"><i style="background:var(--ink)"></i><div>${esc(r.host || '?')}, кімната ${esc(r.code)}<small>${esc(MAPS[r.map]?.name || '')}, до ${+r.goal} слави, гравців: ${+r.taken} з 4</small></div><button type="button" class="${r.code === asked ? 'go' : ''}" data-join="${esc(r.code)}">Приєднатися</button></div>`).join('') || `<p class="note">${!hidden ? 'Поки що немає. Створіть свою або зачекайте, доки її створить хтось інший.' : rooms.missing || 'Відкрийте посилання-запрошення, впишіть код або створіть свою кімнату.'}</p>`;
+  el.innerHTML = rooms?.error ? `<p class="note">${esc(rooms.error)}</p>` : list.map(r => `<div class="room"><i style="background:var(--ink)"></i><div>${esc(r.host || '?')}, кімната ${esc(r.code)}<small>${esc(MAPS[r.map]?.name || '')}, до ${+r.goal} слави, гравців: ${+r.taken} з 4</small></div><button type="button" class="${r.code === asked ? 'go' : ''}" data-join="${esc(r.code)}">Приєднатися</button></div>`).join('') || `<p class="note">${rooms?.missing ? rooms.missing : !hidden ? 'Поки що немає. Створіть свою або зачекайте, доки її створить хтось інший.' : 'Відкрийте посилання-запрошення, впишіть код або створіть свою кімнату.'}</p>`;
 }
-async function netPoll() { clearTimeout(poll); if (cfg.mode === 'net' && Link.here && !G && !$('title').hidden) { const r = await Link.call('rooms'); if (r.private && asked) { const found = await Link.call('rooms/' + asked); if (found.error) r.missing = esc(found.error); else r.rooms = [found]; } rooms = r; if (!room && !G) netList(); } poll = setTimeout(netPoll, 2500); }
+async function netPoll() { clearTimeout(poll); if (cfg.mode === 'net' && Link.here && !G && !$('title').hidden) { const r = await Link.call('rooms'); if (asked && r.rooms && !r.rooms.some(x => x.code === asked)) { const found = await Link.call('rooms/' + asked); if (found.error) r.missing = `Кімната ${esc(asked)}: ${esc(found.error)}`; else r.rooms = [found]; } rooms = r; if (!room && !G) netList(); } poll = setTimeout(netPoll, 2500); }
 let qrFor = '', qrSvg = '';
 function qr(url) { // drawn by a small library from the CDN; without it the address alone is enough
   const put = () => { const el = $('qr'); if (el) el.innerHTML = qrSvg; }; if (qrFor === url) return put();
@@ -81,7 +81,15 @@ $('paneNet').onclick = async e => {
 };
 /* sends a request to the room and shows the refusal, if any */
 async function ask(op, data) { const r = await net.do(op, data); if (r.error) { G ? toast(esc(r.error)) : $('wait').textContent = r.error; } return !r.error; }
-function enter(r) { if (r.error) { $('wait').textContent = r.error; return; } net?.close(); net = new Link(r, heard); }
+function enter(r) {
+  if (!r || r.error) { $('wait').textContent = r?.error || ''; return; } net?.close(); net = new Link(r, heard);
+  asked = r.code; if (location.hash !== '#' + r.code) history.replaceState(null, '', '#' + r.code); // the address names the room, so a reload returns to it and nowhere else
+}
+/* an invitation opened while the page is already running */
+addEventListener('hashchange', () => {
+  const code = /^#[A-Z]{4,6}$/.test(location.hash) ? location.hash.slice(1) : ''; if (!Link.here || !code || code === net?.code || !W) return;
+  if (net) quit(false); if (G) leaveTable(); $('dlg').close(); if ($('curtain').open) $('curtain').close(); asked = code; cfg.mode = 'net'; menu(); const seat = Link.seat(code); seat ? enter(seat) : netPoll();
+});
 function quit(forget) { net?.close(forget); net = room = null; reTrade = null; if (location.hash) history.replaceState(null, '', location.pathname); asked = ''; }
 
 /* ── messages from the server ── */
@@ -121,7 +129,7 @@ $('setup').onsubmit = async e => {
 };
 const saved = () => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s?.v === 1 && MAPS[s.map] && s.phase !== 'over' ? Rules.upgrade(s) : null; } catch { return null; } };
 const save = () => { if (net) return; try { G.phase === 'over' ? localStorage.removeItem(KEY) : localStorage.setItem(KEY, JSON.stringify(G)); } catch {} };
-$('resume').onclick = () => { Sound.wake(); if (cfg.mode === 'net') return enter(Link.load()); const s = saved(); if (s) begin(s); };
+$('resume').onclick = () => { Sound.wake(); if (cfg.mode === 'net') return enter(Link.seats().find(s => s.code !== asked)); const s = saved(); if (s) begin(s); };
 
 function begin(g) {
   G = g; epoch++; busy = false; mode = null; seen = -1; open = false; W.idle = false; W.homeSave = null; W.dshow = 0; $('title').hidden = true; $('hud').hidden = false; draw(); W.setGame(G); size(); toast(''); save(); next();
@@ -140,14 +148,16 @@ function viewer() { if (net) return net.me; const h = humans(); if (h.length ===
 function draw() {
   if (!G) return; const setup = G.turn === 0; if ($('bar').hidden !== setup) { $('bar').hidden = setup; if (!setup) requestAnimationFrame(() => G && size()); }
   const a = Rules.actor(G), me = viewer(), c = col(a), R = document.documentElement.style; R.setProperty('--me', c.css); R.setProperty('--meink', c.ink);
-  $('players').innerHTML = G.players.map((p, i) => { const k = col(i), t = Rules.score(G, i, i !== me); return `<div class="pl ${i === a ? 'on' : ''} ${net && !net.crowd?.[i]?.online ? 'off' : ''}" id="pl${i}" style="--c:${k.css};--ci:${k.ink}" title="${esc(p.name)}"><div class="sc" aria-label="Слава">${t}</div><div><div class="nm">${esc(p.name)}</div><div class="st"><span title="Ресурси в руці"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 8l8-4 8 4v9l-8 4-8-4z"/></svg><b>${sum(p.res)}</b></span><span class="opt" title="Картки">${GLYPH.card}<b>${p.cards.length}</b></span><span title="Найдовший шлях" class="${G.long === i ? 'has' : 'opt'}">${GLYPH.road}<b>${p.road}</b></span><span title="Зіграні дружинники" class="${G.guard === i ? 'has' : 'opt opt2'}">${GLYPH.guard}<b>${p.guards}</b></span></div></div></div>`; }).join('');
+  $('players').innerHTML = G.players.map((p, i) => { const k = col(i), t = Rules.score(G, i, i !== me); return `<div class="pl ${i === a ? 'on' : ''} ${net && !net.crowd?.[i]?.online ? 'off' : ''}" id="pl${i}" style="--c:${k.css};--ci:${k.ink}" title="${esc(p.name)}"><div class="sc" aria-label="Слава">${t}</div><div><div class="nm">${esc(p.name)}</div><div class="st"><span title="Ресурси в руці"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M4 8l8-4 8 4v9l-8 4-8-4z"/></svg><b>${sum(p.res)}</b></span><span class="opt" title="Картки">${GLYPH.card}<b>${p.cards.length}</b></span><span title="Найдовший шлях" class="${G.long === i ? 'has' : 'opt opt2'}">${GLYPH.road}<b>${p.road}</b></span><span title="Зіграні дружинники" class="${G.guard === i ? 'has' : 'opt opt2'}">${GLYPH.guard}<b>${p.guards}</b></span></div></div></div>`; }).join('');
   const P = me >= 0 ? G.players[me] : null, mine = me === a && !busy, main = mine && G.phase === 'main' && G.cur === me && !G.free;
   $('hand').innerHTML = P ? P.res.map((n, i) => `<div class="${n ? '' : 'zero'}" id="hr${i}">${iconSVG(i)}<b>${n}</b>${RES[i]}</div>`).join('') : `<p>${G.players[a].bot ? 'Ходить ' + esc(G.players[a].name) + ', керує комп’ютер.' : 'Ресурси приховано.'}</p>`;
   $('builds').innerHTML = ['road', 'hutir', 'town', 'card'].map(k => {
     const left = k === 'card' ? G.deck.length : LIMIT[k] - (k === 'road' ? Rules.roadsOf(G, Math.max(0, me)) : Rules.count(G, Math.max(0, me), k === 'town'));
     const ok = main && Rules.can(G, me, k) && (k === 'card' ? G.deck.length : Rules.spots(G, me, k).length);
-    const have = P ? P.res.slice() : null, cost = COST[k].flatMap((n, i) => Array.from({ length: n }, () => { const y = have && have[i]-- > 0; return iconSVG(i, y ? '' : 'no'); })).join('');
-    return `<button data-b="${k}" ${ok ? '' : 'disabled'} aria-pressed="${mode === k}" aria-label="${NAME[k]}: ${COST[k].map((n, i) => (n ? n + ' ' + RES[i] : '')).filter(Boolean).join(', ')}">${GLYPH[k]}<span>${NAME[k]}</span><span class="cost">${cost}</span>${me >= 0 ? `<span class="n" title="Залишилось">${left}</span>` : ''}</button>`;
+    // one chip per resource: filled green when there is enough, outlined red when something is missing
+    const cost = COST[k].map((n, i) => (n ? `<span class="chip ${P ? (P.res[i] >= n ? 'ok' : 'lack') : ''}">${iconSVG(i)}${n > 1 ? `<b>${P ? Math.min(P.res[i], n) + '/' : '×'}${n}</b>` : ''}</span>` : '')).join('');
+    const lack = P ? COST[k].map((n, i) => Math.max(0, n - P.res[i])) : [], miss = sum(lack) ? '. Бракує: ' + list(lack) : '';
+    return `<button data-b="${k}" ${ok ? '' : 'disabled'} aria-pressed="${mode === k}" aria-label="${NAME[k]}: ${COST[k].map((n, i) => (n ? n + ' ' + RES[i] : '')).filter(Boolean).join(', ')}${miss}">${GLYPH[k]}<span>${NAME[k]}</span><span class="cost">${cost}</span>${me >= 0 ? `<span class="n" title="Залишилось">${left}</span>` : ''}</button>`;
   }).join('') + `<button data-b="swap" ${main && sum(P.res) ? '' : 'disabled'}>${GLYPH.swap}<span>Обмін</span><span class="cost"></span></button><button data-b="mine" ${P && P.cards.length ? '' : 'disabled'}>${GLYPH.hand}<span>Мої картки</span><span class="cost">${P ? P.cards.length : ''}</span></button>`;
   const M = $('main'), hum = me === a; M.disabled = G.phase !== 'over' && !(hum && !busy && !mode && ['roll', 'main'].includes(G.phase) && !G.free);
   M.innerHTML = net && !hum && G.phase !== 'over' ? `Ходить<br> ${esc(G.players[a].name)}` : G.phase === 'over' ? 'Нова<br> партія' : G.phase === 'roll' ? 'Кинути<br> кубики' : G.phase === 'main' && hum ? 'Завершити<br> хід' : 'Зачекайте'; if (G.dice && !['roll', 'over'].includes(G.phase)) M.innerHTML += `<small>випало ${sum(G.dice)}</small>`;
@@ -168,7 +178,7 @@ function lines(e) {
     case 'discard': return [[e.p, `втрачає ${e.n} ${plural(e.n, 'ресурс', 'ресурси', 'ресурсів')} через набіг`]];
     case 'buy': return [[e.p, 'купує картку']];
     case 'play': return [[e.p, `грає картку «${CARDS[e.k].name}»`]];
-    case 'bank': return [[e.p, `міняє в коморі ${e.r} ${Rules.RES_GEN[e.give]} на ${RES[e.get]}`]];
+    case 'bank': return [[e.p, `міняє в коморі ${e.r} ${Rules.RES_GEN[e.give]} на ${Rules.RES_ACC[e.get]}`]];
     case 'trade': return [[e.p, `віддає ${list(e.give)} і отримує ${list(e.get)} від гравця ${n(e.with)}`]];
     case 'award': return e.p >= 0 ? [[e.p, e.k === 'long' ? 'має найдовший шлях: +2 слави' : 'здобуває звання «Захисник краю»: +2 слави']] : [];
     default: return [];
@@ -215,7 +225,7 @@ function flyRes(r, from, to, delay = 0) {
 const cen = el => { if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; };
 const slot = (p, r) => (p === viewer() && !$('bar').hidden ? $('hr' + r) : $('pl' + p));
 const plural = (n, a, b, c) => (n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 10 || n % 100 > 20) ? b : c);
-const list = r => r.map((n, i) => (n ? `${n} ${n === 1 ? RES[i] : Rules.RES_GEN[i]}` : '')).filter(Boolean).join(', ');
+const list = r => r.map((n, i) => (n ? `${n} ${n === 1 ? Rules.RES_ACC[i] : Rules.RES_GEN[i]}` : '')).filter(Boolean).join(', ');
 async function show(e) {
   const T = Rules.topo(G.map);
   if (e.t === 'build') {
@@ -224,12 +234,12 @@ async function show(e) {
     if (!(e.k === 'hutir' && G.phase === 'setupR')) { await wait(260); W.unwatch(); }
   } else if (e.t === 'dice') { hint(''); document.querySelectorAll('#bar button').forEach(b => { b.disabled = true; }); await W.roll(e.d); toast(`<b>${esc(G.players[e.p].name)}</b>: випало ${sum(e.d)}`); await wait(720); W.hideDice(); await wait(200); }
   else if (e.t === 'gain') {
-    if (e.hit.length) W.glow(e.hit.filter(h => !h.blocked).map(h => h.tile)); e.hit.filter(h => h.rich).forEach(h => W.setRich(h.tile, false)); let k = 0;
+    if (e.hit.length) W.glow(e.hit.filter(h => !h.blocked).map(h => h.tile)); let k = 0;
     e.list.forEach(o => { const t = T.tiles[o.tile], s = W.project(t.x, 1.4, t.z); for (let i = 0; i < o.n; i++) flyRes(o.r, s, slot(o.p, o.r), 90 * k++); });
     if (e.hit.some(h => h.blocked)) toast('Цю землю тримає печеніг: врожаю немає'); else if (e.hit.length && !e.list.length) toast('На цих землях ще ніхто не живе'); if (k) { await wait(900 + 90 * k); } draw();
   } else if (e.t === 'seven') { toast('Випало 7: <b>печеніг</b> рушає в набіг'); Sound.play('horn'); await wait(700); }
-  else if (e.t === 'raid') { tell(e); await W.raid(e.to); if (G.tiles[e.from].num) { W.setRich(e.from, true); toast('Звільнена земля родить щедріше: наступний врожай там більший на 1'); await wait(500); } }
-  else if (e.t === 'steal') { const v = viewer(), vis = e.r !== undefined && (v === e.to || v === e.from); if (e.r !== undefined) flyRes(e.r, cen($('pl' + e.from)), slot(e.to, e.r)); say(e.to, '', `<b>${esc(G.players[e.to].name)}</b> забирає ${vis ? RES[e.r] : 'ресурс'} у гравця <b>${esc(G.players[e.from].name)}</b>`); await wait(900); draw(); }
+  else if (e.t === 'raid') { tell(e); await W.raid(e.to); }
+  else if (e.t === 'steal') { const v = viewer(), vis = e.r !== undefined && (v === e.to || v === e.from); if (e.r !== undefined) flyRes(e.r, cen($('pl' + e.from)), slot(e.to, e.r)); say(e.to, '', `<b>${esc(G.players[e.to].name)}</b> забирає ${vis ? Rules.RES_ACC[e.r] : 'ресурс'} у гравця <b>${esc(G.players[e.from].name)}</b>`); await wait(900); draw(); }
   else if (e.t === 'discard') { tell(e); draw(); }
   else if (e.t === 'buy') { draw(); tell(e); if (e.p === viewer() && e.k) toast(`Ваша картка: <b>${CARDS[e.k].name}</b>`, 5000); await wait(500); }
   else if (e.t === 'play') { tell(e); draw(); await wait(900); }
@@ -253,7 +263,7 @@ async function next() {
 /* over the network everyone sees the table all the time and waits for their own turn */
 function netNext() {
   const a = Rules.actor(G), me = net.me; open = true;
-  if (G.phase === 'discard') { if (G.need[me] > 0) { if (kind !== 'discard' || !$('dlg').open) discard(me); } else hint('Чекаємо, поки інші віддадуть ресурси'); return; }
+  if (G.phase === 'discard') { if (G.need[me] > 0) { if (kind !== 'discard' || !$('dlg').open) discard(me); } else hint(`Чекаємо, поки ${G.players[a].name} віддасть половину ресурсів`); return; }
   if (seen !== a || (seen === a && a === me && net.told !== G.turn)) { seen = a; net.told = G.turn; toast(a === me ? '<b>Ваш хід</b>' : `Хід: <b>${esc(G.players[a].name)}</b>`); if (a === me) { Sound.play('turn'); navigator.vibrate?.(60); } }
   if (a === me) act();
 }
@@ -273,7 +283,7 @@ function dialog(html, lock, k = '') { const d = $('dlg'); kind = k; if (k !== 't
 const steppers = (id, v, max, label) => `<div class="row5" data-s="${id}">${v.map((n, i) => `<div class="stp">${iconSVG(i)}<b>${n}</b>${label ? label(i) : RES[i]}<div><button data-i="${i}" data-d="-1" ${n ? '' : 'disabled'} aria-label="Менше: ${RES[i]}">−</button><button data-i="${i}" data-d="1" ${n < max(i) ? '' : 'disabled'} aria-label="Більше: ${RES[i]}">+</button></div></div>`).join('')}</div>`;
 const onStep = (d, id, v, redraw) => { d.querySelector(`[data-s=${id}]`).onclick = e => { const b = e.target.closest('[data-d]'); if (b) { v[b.dataset.i] += +b.dataset.d; redraw(); d.querySelector(`[data-s=${id}] [data-i="${b.dataset.i}"][data-d="${b.dataset.d}"]:not(:disabled)`)?.focus(); } }; };
 function discard(p) {
-  const v = [0, 0, 0, 0, 0], need = G.need[p], P = G.players[p], re = () => { const left = need - sum(v), d = dialog(`<h2>${esc(P.name)}, печеніг грабує комору</h2><p>У вас понад 7 ресурсів, тож половину доведеться віддати. ${left ? `Оберіть ще ${left}.` : 'Готово.'}</p><h3>Що віддаєте</h3>${steppers('a', v, i => (left ? P.res[i] : v[i]), i => 'з ' + P.res[i])}<div class="acts"><button class="go" id="ok" ${left ? 'disabled' : ''}>Віддати</button></div>`, true, 'discard'); onStep(d, 'a', v, re); $('ok').onclick = () => { d.close(); dispatch({ t: 'discard', p, res: v }); }; }; re();
+  const v = [0, 0, 0, 0, 0], need = G.need[p], P = G.players[p], re = () => { const left = need - sum(v), d = dialog(`<h2>${esc(P.name)}, печеніг грабує комору</h2><p>Випало 7, а у вас понад 7 ресурсів, тож половину доведеться віддати. ${left ? `Оберіть ще ${left}.` : 'Готово.'}</p><h3>Що віддаєте</h3>${steppers('a', v, i => (left ? P.res[i] : v[i]), i => 'з ' + P.res[i])}<div class="acts"><button class="go" id="ok" ${left ? 'disabled' : ''}>Віддати</button></div>`, true, 'discard'); onStep(d, 'a', v, re); $('ok').onclick = () => { d.close(); dispatch({ t: 'discard', p, res: v }); }; }; re();
 }
 function victim() { const d = dialog(`<h2>У кого забрати ресурс?</h2>${G.victims.map(q => `<div class="deal"><i style="background:${col(q).css}"></i><div>${esc(G.players[q].name)}<small>ресурсів: ${sum(G.players[q].res)}</small></div><button data-q="${q}">Забрати</button></div>`).join('')}`, true); d.querySelectorAll('[data-q]').forEach(b => { b.onclick = () => { d.close(); dispatch({ t: 'steal', p: +b.dataset.q }); }; }); }
 function trade() {
@@ -318,7 +328,7 @@ function rules() {
   <h3>Хід</h3><p>Киньте кубики. Землі з таким числом дають ресурс кожному хутору на їхніх кутах і два містечку. Що довша дуга довкола числа, то частіше воно випадає. Потім будуйте й міняйтеся, скільки забажаєте, і завершуйте хід.</p>
   <h3>Землі</h3><div class="rul">${[0, 1, 2, 3, 4].map(i => `<span>${iconSVG(i)}</span><div>${Rules.LAND_UA[i]}: ${RES[i]}</div>`).join('')}</div>
   <h3>Будівництво</h3><div class="rul"><span>${price('road')}</span><div>Шлях, лягає на межу земель</div><span>${price('hutir')}</span><div>Хутір, 1 слава. Стоїть біля вашого шляху, а сусідні перехрестя мають бути вільні</div><span>${price('town')}</span><div>Містечко, 2 слави. Виростає з хутора</div><span>${price('card')}</span><div>Картка з колоди</div></div>
-  <h3>Печеніг</h3><p>На сімці кожен, хто має понад 7 ресурсів, віддає половину. Той, хто кинув, проганяє печеніга на іншу землю й забирає ресурс у когось із її сусідів. Загарбана земля не родить, зате після звільнення наступний врожай там більший на 1.</p>
+  <h3>Печеніг</h3><p>Хто кинув 7 і має понад 7 ресурсів, віддає половину; інші не втрачають нічого. Потім він проганяє печеніга на іншу землю й забирає один ресурс у когось із її сусідів. Дружинник робить те саме без втрат. Загарбана земля не родить, доки його не проженуть.</p>
   <h3>Обмін</h3><p>У коморі чотири однакові ресурси міняють на один. Хутір біля ярмарку знижує ціну до 3 : 1 або 2 : 1. Із гравцями домовляйтеся вільно.</p>
   <h3>Додаткова слава</h3><p>+2 за найдовший шлях, від 5 відрізків поспіль. +2 за звання «Захисник краю», від 3 зіграних дружинників.</p>
   <h3>Керування</h3><p>Перетягуйте, щоб обертати землю, коліщатком або двома пальцями наближайте, правою кнопкою зсувайте. Клавіші: пробіл кидає кубики й завершує хід, 1–6 відповідають кнопкам унизу, стрілки та Enter обирають місце.</p>
@@ -348,7 +358,7 @@ async function boot(hot) {
   try { W = new World($('view')); } catch (e) { console.error(e); $('wait').textContent = 'Цей браузер не показує 3D-графіку (WebGL). Спробуйте інший браузер або ввімкніть апаратне прискорення.'; return; }
   W.base = W.speed; addEventListener('resize', size); check(); netPoll();
   if (hot?.G && MAPS[hot.G.map]) begin(Rules.upgrade(hot.G)); else demo();
-  if (Link.here && Link.load() && (cfg.mode === 'net' || asked)) enter(Link.load()); // a reload brings the player back to the room
+  if (Link.here && asked && Link.seat(asked)) enter(Link.seat(asked)); // only the room named in the address, never another unfinished one
   let last = performance.now(), slow = 0, n = 0; const loop = now => { if (!W.pause) { const dt = (now - last) / 1000; if (dt < 0.5) { slow += dt; if (++n === 50) { if (slow / n > 0.03 && W.dpr > 0.8) { W.dpr = Math.max(0.75, W.dpr * 0.8); W.r.setPixelRatio(W.dpr); W.pm.uniforms.h.value = W.r.domElement.height / (2 * Math.tan(W.cam.fov * Math.PI / 360)); } slow = n = 0; } } W.frame(dt); } last = now; requestAnimationFrame(loop); }; requestAnimationFrame(loop);
   window.sloboda = { get W() { return W; }, get G() { return G; }, dispatch, begin };
 }

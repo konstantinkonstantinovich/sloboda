@@ -44,6 +44,47 @@ test('games finish and resources never go negative', () => {
   }
 });
 
+/* recounts every harvest on its own: 1 for a homestead, 2 for a town, nothing under the raider */
+test('a land gives 1 to a homestead and 2 to a town, whoever rolled', () => {
+  let shared = 0;
+  for (let i = 0; i < 80; i++) {
+    const map = maps[i % maps.length], T = R.topo(map), G = game(map, i * 53 + 9, 3);
+    while (G.phase !== 'over') {
+      const before = JSON.parse(JSON.stringify(G)), ev = R.act(G, R.bot(G)), gain = ev.find(e => e.t === 'gain'), dice = ev.find(e => e.t === 'dice');
+      if (!gain || !dice) continue;
+      const want = {}, got = {};
+      T.tiles.forEach(t => {
+        if (before.tiles[t.id].num !== R.sum(dice.d) || before.raider === t.id) return;
+        const own = t.v.filter(v => before.owner[v]); own.forEach(v => { want[t.id + '|' + v] = before.owner[v].town ? 2 : 1; });
+        if (new Set(own.map(v => before.owner[v].p)).size > 1) shared++;
+      });
+      gain.list.forEach(o => { got[o.tile + '|' + o.v] = (got[o.tile + '|' + o.v] || 0) + o.n; });
+      assert.deepEqual(got, want);
+    }
+  }
+  assert.ok(shared > 100, 'several players on one land were covered');
+});
+
+/* a game where everyone holds 15 resources */
+const rich = () => { const G = game('kolo', 4, 3); while (G.turn === 0) R.act(G, R.bot(G)); G.players.forEach(p => { p.res = [3, 3, 3, 3, 3]; p.bot = false; }); return G; };
+const victimLand = G => R.topo(G.map).tiles.find(t => t.id !== G.raider && t.v.some(v => G.owner[v] && G.owner[v].p !== G.cur)).id;
+const hands = G => G.players.map(p => R.sum(p.res));
+
+test('on a seven only the one who rolled gives up half', () => {
+  for (const [have, pays] of [[7, 0], [8, 4], [9, 4], [15, 7]]) {
+    let G; for (let seed = 0; ; seed++) { G = rich(); G.rng = seed; G.players[G.cur].res = [have, 0, 0, 0, 0]; if (R.act(G, { t: 'roll' }).some(e => e.t === 'seven')) break; }
+    const p = G.cur; assert.deepEqual(G.need, G.players.map((q, i) => (i === p ? pays : 0)), `with ${have} resources`);
+    if (pays) { assert.equal(G.phase, 'discard'); assert.equal(R.actor(G), p); R.act(G, { t: 'discard', p, res: [pays, 0, 0, 0, 0] }); }
+    assert.equal(G.phase, 'raid'); assert.deepEqual(hands(G), G.players.map((q, i) => (i === p ? have - pays : 15)));
+  }
+});
+
+test('moving the raider takes one resource and nothing more', () => {
+  const G = rich(), p = G.cur; G.players[p].cards = [{ k: 'guard', turn: -1 }]; R.act(G, { t: 'play', k: 'guard' });
+  R.act(G, { t: 'raid', tile: victimLand(G) }); if (G.phase === 'steal') R.act(G, { t: 'steal', p: G.victims[0] });
+  const after = hands(G); assert.equal(after[p], 16); assert.deepEqual(after.filter((n, i) => i !== p).sort(), [14, 15]);
+});
+
 test('illegal actions are rejected', () => {
   const G = game('pidkova', 3, 2);
   for (const a of [{ t: 'roll' }, { t: 'road', e: 0 }, { t: 'end' }, { t: 'buy' }, { t: 'hutir', v: 999 }, { t: 'nope' }]) assert.throws(() => R.act(G, a));
@@ -54,7 +95,9 @@ test('a save with the old field names still opens', () => {
   G.whirl = G.raider; G.winds = G.guard; delete G.raider; delete G.guard;
   G.phase = 'whirl'; G.deck = G.deck.map(k => (k === 'guard' ? 'mage' : k));
   G.players.forEach(p => { p.mages = p.guards; delete p.guards; p.cards = [{ k: 'mage', turn: 0 }]; });
+  G.tiles.forEach(t => { t.rich = true; });
   const U = R.upgrade(G);
   assert.equal(U.phase, 'raid');
+  assert.ok(U.tiles.every(t => !('rich' in t)));
   assert.ok(!U.deck.includes('mage') && U.players.every(p => p.guards === 0 && p.cards[0].k === 'guard'));
 });

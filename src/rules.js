@@ -3,7 +3,8 @@ const Rules = (() => {
   const S = 4, R3 = Math.sqrt(3);
   // resources: 0 timber, 1 clay, 2 grain, 3 honey, 4 salt
   const RES = ['дерево', 'глина', 'зерно', 'мед', 'сіль'];
-  const RES_GEN = ['дерева', 'глини', 'зерна', 'меду', 'солі'];
+  const RES_GEN = ['дерева', 'глини', 'зерна', 'меду', 'солі'];  // several of
+  const RES_ACC = ['дерево', 'глину', 'зерно', 'мед', 'сіль'];   // gives, takes one
   const LAND = ['forest', 'ravine', 'field', 'meadow', 'pans', 'barrow'];
   const LAND_UA = ['Праліс', 'Глинище', 'Лан', 'Пасіка', 'Солончак', 'Курган'];
   const COST = {
@@ -121,6 +122,7 @@ const Rules = (() => {
       if (G.phase === 'whirl') G.phase = 'raid';
       G.deck = G.deck.map(card); G.players.forEach(p => { p.guards = p.mages; delete p.mages; p.cards.forEach(c => { c.k = card(c.k); }); });
     }
+    G.tiles.forEach(t => { delete t.rich; }); // a land freed from the raider used to give one more
     return G;
   }
 
@@ -149,7 +151,7 @@ const Rules = (() => {
       const now = unfair(T, lands, num);
       if (now <= bad) bad = now; else [num[a], num[b]] = [num[b], num[a]];
     }
-    G.tiles = T.tiles.map((t, i) => ({ land: lands[i], num: num[i], rich: false }));
+    G.tiles = T.tiles.map((t, i) => ({ land: lands[i], num: num[i] }));
     G.raider = G.tiles.findIndex(t => t.land === 5);
     // fairs: spread evenly along the coast, sharing no crossings
     const kinds = shuffle(G, [0, 1, 2, 3, 4, -1, -1, -1].concat(N > 20 ? [-1] : []));
@@ -245,9 +247,8 @@ const Rules = (() => {
         if (g.num !== n) return;
         if (G.raider === t.id) { hit.push({ tile: t.id, blocked: true }); return; }
         const mine = t.v.filter(v => G.owner[v]);
-        hit.push({ tile: t.id, rich: g.rich && mine.length > 0 });
-        mine.forEach(v => { const o = G.owner[v], c = (o.town ? 2 : 1) + (g.rich ? 1 : 0); G.players[o.p].res[g.land] += c; list.push({ p: o.p, tile: t.id, v, r: g.land, n: c }); });
-        if (g.rich && mine.length) g.rich = false;
+        hit.push({ tile: t.id });
+        mine.forEach(v => { const o = G.owner[v], c = o.town ? 2 : 1; G.players[o.p].res[g.land] += c; list.push({ p: o.p, tile: t.id, v, r: g.land, n: c }); });
       });
       ev.push({ t: 'gain', hit, list });
     };
@@ -294,7 +295,8 @@ const Rules = (() => {
         const d = [1 + Math.floor(rnd(G) * 6), 1 + Math.floor(rnd(G) * 6)], n = d[0] + d[1];
         G.dice = d; G.stats.rolls[n]++; ev.push({ t: 'dice', p, d });
         if (n === 7) {
-          G.need = G.players.map(q => (sum(q.res) > 7 ? Math.floor(sum(q.res) / 2) : 0));
+          // only the one who rolled pays, and moving the raider never makes anyone discard
+          G.need = G.players.map((q, i) => (i === p && sum(q.res) > 7 ? Math.floor(sum(q.res) / 2) : 0));
           G.back = 'main'; G.phase = G.need.some(x => x) ? 'discard' : 'raid'; ev.push({ t: 'seven', p });
         } else { G.phase = 'main'; produce(n); }
         break;
@@ -309,7 +311,6 @@ const Rules = (() => {
       case 'raid': {
         need('raid'); (Number.isInteger(a.tile) && a.tile !== G.raider && T.tiles[a.tile]) || no('Печеніг має піти на іншу землю');
         const from = G.raider; G.raider = a.tile;
-        if (G.tiles[from].num) G.tiles[from].rich = true;
         ev.push({ t: 'raid', p, from, to: a.tile });
         const vic = [...new Set(T.tiles[a.tile].v.map(v => G.owner[v]?.p))].filter(q => q !== undefined && q !== p && sum(G.players[q].res) > 0);
         if (vic.length > 1) { G.phase = 'steal'; G.victims = vic; } else { if (vic.length) steal(vic[0]); calm(); }
@@ -445,5 +446,5 @@ const Rules = (() => {
     if (e.t === 'buy' && me !== e.p) return { ...rest };
     return e;
   }
-  return { S, upgrade, view, eventFor, RES, RES_GEN, LAND, LAND_UA, COST, LIMIT, CARDS, MAPS, topo, newGame, act, bot, actor, score, rates, spots, can, count, roadsOf, longest, pips, sum, wouldAccept };
+  return { S, upgrade, view, eventFor, RES, RES_GEN, RES_ACC, LAND, LAND_UA, COST, LIMIT, CARDS, MAPS, topo, newGame, act, bot, actor, score, rates, spots, can, count, roadsOf, longest, pips, sum, wouldAccept };
 })();

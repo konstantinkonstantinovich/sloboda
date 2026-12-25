@@ -2,6 +2,21 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org).
 
+## [1.3.0-beta.2] - 2026-12-25
+
+### Changed
+
+- A land freed from the raider no longer gives an extra resource: a homestead always yields 1, a town 2.
+- On a seven only the player who rolled gives up half of their resources.
+- The cost of a building shows what is missing: filled green for enough, outlined red for lacking, with a count such as 1/2.
+- Larger icons, and buttons that stay readable while unavailable. On phones the building buttons take two rows.
+- Labels and buttons can no longer be selected; room addresses, codes, the log and the rules can.
+
+### Fixed
+
+- An invitation to a new room no longer returns the player to an earlier unfinished game. The address of the page names the room, and the menu offers the way back to the old one.
+- Resource names in the log take the right case.
+
 ## [1.3.0-beta.1] - 2026-12-25
 
 ### Added
@@ -38,7 +53,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), ver
 
 - First release: 2-4 players on one screen with optional computer opponents, three maps, animated construction, trading, cards, a mounted raider and autosave.
 
-[1.3.0-beta.1]: https://github.com/konstantinkonstantinovich/sloboda/compare/main...develop
+[1.3.0-beta.2]: https://github.com/konstantinkonstantinovich/sloboda/compare/main...develop
+[1.3.0-beta.1]: https://github.com/konstantinkonstantinovich/sloboda/commit/a02a5c8
 [1.2.0]: https://github.com/konstantinkonstantinovich/sloboda/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/konstantinkonstantinovich/sloboda/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/konstantinkonstantinovich/sloboda/releases/tag/v1.0.0
